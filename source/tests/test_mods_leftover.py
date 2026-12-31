@@ -1,5 +1,6 @@
 """A game folder a mod was in before: the files the mod adds may still be there, and the files it changes may still be
 changed. A new file that is exactly the mod's is no obstacle; anything else is said in plain words."""
+import json
 import os
 import pathlib
 import shutil
@@ -162,3 +163,23 @@ def test_the_mods_page_keeps_its_file_list_closed_and_its_buttons_off_it(tmp_pat
         stop(app)
         if app is not None and app.stdout:
             app.stdout.close()
+
+
+@pytest.mark.parametrize('stopped', [True, False])
+def test_check_with_a_backup_of_this_folder_points_to_revert_not_to_new_copies(tmp_path, monkeypatch, stopped):
+    """An install that stopped half way, or another version of the mod: Overtime has the backup, so nobody has to copy the game."""
+    app = build_app(tmp_path, monkeypatch)
+    do_import(app)
+    do_check(app)
+    do_apply(app)
+    if stopped:
+        state_file = pathlib.Path(view(app['ctl'])['backup']['dir']) / 'state.json'
+        state = json.loads(state_file.read_text(encoding='utf-8'))
+        state['status'] = 'installing'
+        state_file.write_text(json.dumps(state), encoding='utf-8')
+    else:
+        do_import(app, fake_mods.make_package(pathlib.Path(tmp_path) / 'm2.cimspkg', FILES, version='2026.12.14'))
+    do_check(app)
+    text = app['ctl'].status['text']
+    assert text == (mods_engine.MSG_INSTALLING if stopped else mods_engine.MSG_OUTDATED), text
+    assert 'Copy your original' not in text

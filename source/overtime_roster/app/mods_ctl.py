@@ -993,7 +993,14 @@ class ModsCtl(Part):
                 c.say('Your game matches the stock version this mod needs. Ready to install.'
                       + (f" {_join_and(result['own'])} will be taken off first." if result.get('own') else ''), 'good')
             elif counts.get('installed', 0) or diff:
-                c.say(_conflict_message(self.check_result, snapshot['entries']), 'caution')
+                state = self._compute_fast()['state']           # with a backup of this folder, Revert is the way back
+                if state and state.get('status') == 'installing':
+                    c.say(mods_engine.MSG_INSTALLING, 'caution')
+                elif state:
+                    c.say(mods_engine.MSG_OUTDATED if self._package_differs(state, snapshot)
+                          else f"Check: {total - diff} of {total} files are as this mod leaves them.", 'caution' if diff else 'info')
+                else:
+                    c.say(_conflict_message(self.check_result, snapshot['entries']), 'caution')
             else:
                 c.say(f"Check: {counts.get('stock', 0)} of {total} files match.", 'info')
             extra = []
