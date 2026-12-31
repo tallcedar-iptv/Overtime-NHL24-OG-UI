@@ -1,5 +1,5 @@
-"""Two small repairs of a scorebug style movie: it stays out of sight until the game has sent the teams, and the power play
-in the Prime circle is drawn again once the circle has turned.
+"""Small repairs of a scorebug style movie: it stays out of sight until the game has sent the teams, the power play
+in the Prime circle is drawn again once the circle has turned, and the Prime circle's words are placed where they stay apart.
 
 The style movies start with the names AWAY and HOME and two default colours, and the game shows the scorebug before it sends
 the real ones, so the player saw a wrong scorebug until the first draw. `hold` adds a few instructions to the movie's own
@@ -8,7 +8,12 @@ that does not look as expected is given back unchanged, and one that has the cha
 
 The Prime circle turns to show a power play. Its label and time are placed while that side is still out of sight, and the game
 then draws both about a line too high, until the penalty clock moves. `redraw` makes a new label and draws the time again when
-the turn ends and when the power play face is shown without a turn, with the movie's own instructions for both."""
+the turn ends and when the power play face is shown without a turn, with the movie's own instructions for both.
+
+The game still draws the two too high after that: screenshots show the label about 1.2 of its text size and the time about
+1.0 of its text size above where the movie puts them (a browser player draws them where the movie says; why the game does
+not is not known). `place` lowers both by that much, keeps them apart for any text size, and moves the opening badge's
+three lines below the logo's smile. The badge's lines now grow and shrink with the puck size, as its logo does."""
 import struct
 import zlib
 
@@ -26,6 +31,8 @@ LOOKUPSWITCH, PUSHNULL, PUSHTRUE, PUSHFALSE, RETURNVOID, GETLEX, SETPROPERTY, GE
     0x1b, 0x20, 0x26, 0x27, 0x47, 0x60, 0x61, 0x66, 0x13, 0x14, 0xd1)
 PUSHSTRING, IFFALSE, FINDPROPSTRICT, FINDPROPERTY, CALLPROPERTY, CALLPROPVOID = 0x2c, 0x12, 0x5d, 0x5e, 0x46, 0x4f
 EQUALS = 0xab
+PUSHBYTE, PUSHSHORT, PUSHDOUBLE, NEWARRAY, NEGATE, ADD, SUBTRACT, MULTIPLY, DIVIDE = (
+    0x24, 0x25, 0x2f, 0x56, 0x90, 0xa0, 0xa1, 0xa2, 0xa3)
 
 
 class _Unexpected(Exception):
@@ -332,6 +339,105 @@ def _redraw(abc, set_face=True):
     return bytes(out)
 
 
+def _doubles(abc):
+    r = _Reader(abc, 4)
+    for _ in range(2):
+        r.many(max(0, r.u30() - 1))
+    count = max(0, r.u30() - 1)
+    return [None] + [struct.unpack_from('<d', abc, r.at + 8 * i)[0] for i in range(count)]
+
+
+def _place(abc):
+    """New positions in buildPuck (the label), drawPP (the time) and buildShowFace (the opening badge). It runs before
+    _redraw, which copies the label's instructions."""
+    names, methods, bodies = _parse(abc)
+    if not all(name in methods for name in ('buildPuck', 'drawPP', 'buildShowFace', 'runAction')):
+        raise _Unexpected('methods')
+    doubles = _doubles(abc)
+    seen, index = {}, {}
+    for method in ('buildPuck', 'drawPP', 'buildShowFace', 'runAction'):
+        body = bodies[methods[method]]
+        rows = []
+        for at, op, n in _code(abc, body):
+            if op in (GETLEX, SETPROPERTY, FINDPROPSTRICT, FINDPROPERTY, CALLPROPERTY, CALLPROPVOID):
+                index.setdefault(names[n], n)
+                n = names[n]
+            elif op == PUSHDOUBLE:
+                n = round(doubles[n], 4)
+            elif op == PUSHBYTE:
+                n = abc[body[1] + at + 1]
+            elif op not in (PUSHSTRING, NEWARRAY):
+                n = None
+            rows.append((at, op, n))
+        seen[method] = body, rows
+    if any(n == 'max' and op == CALLPROPERTY and nxt[1:] == (FINDPROPSTRICT, 'capTop')
+           for (_at, op, n), nxt in zip(seen['drawPP'][1], seen['drawPP'][1][1:])):
+        return None                                      # it has the change
+    if any(n == '_ppLabel' for _at, _op, n in seen['runAction'][1]):
+        raise _Unexpected('redrawn already')
+
+    def find(method, *want):
+        """[start offset of each instruction of the only run that matches, then the offset after it]."""
+        rows = seen[method][1]
+        found = [i for i in range(len(rows) - len(want)) if [x[1:] for x in rows[i:i + len(want)]] == list(want)]
+        if len(found) != 1:
+            raise _Unexpected(method)
+        return [x[0] for x in rows[found[0]:found[0] + len(want) + 1]]
+
+    def get(name):
+        return bytes([GETLEX]) + _u30(index[name])
+
+    def number(value):
+        return bytes([PUSHSHORT]) + _u30(value & 0xffffffff)
+
+    def share(name, percent):                            # name * percent / 100
+        return get(name) + number(percent) + bytes([MULTIPLY]) + number(100) + bytes([DIVIDE])
+    r, mul = (GETLEX, 'PUCK_R'), (MULTIPLY, None)
+    label = find('buildPuck', (GETLEX, '_ppLabel'), r, (NEGATE, None), (PUSHDOUBLE, 0.3), mul, (SETPROPERTY, 'y'))
+    time = find('drawPP', r, (PUSHDOUBLE, 0.14), mul, (FINDPROPSTRICT, 'capTop'), (GETLEX, 'S_PP_TIME'),
+                (CALLPROPERTY, 'capTop'), (ADD, None), (SETPROPERTY, 'y'))
+    lines = find('buildShowFace', r, (NEGATE, None), (PUSHDOUBLE, 0.36), mul, r, (NEGATE, None), (PUSHDOUBLE, 0.02), mul,
+                 r, (PUSHDOUBLE, 0.32), mul, (NEWARRAY, 3))
+    size = find('buildShowFace', (GETLEX, 'FONT_HEAVY'), (PUSHBYTE, 22), (GETLEX, 'L_SHOW'))
+    # the time's centre: 0.14 R as before, or lower when big text would reach the label
+    centre = (get('Math') + share('PUCK_R', 14) + get('S_PP_LABEL') + get('S_PP_TIME') + bytes([ADD]) + number(36)
+              + bytes([MULTIPLY]) + number(100) + bytes([DIVIDE]) + number(2) + bytes([ADD]) + share('PUCK_R', 30)
+              + bytes([SUBTRACT, CALLPROPERTY]) + _u30(index['max']) + _u30(2))
+    edits = {'buildPuck': [(label[5], label[5], share('S_PP_LABEL', 120) + bytes([ADD]))],
+             'drawPP': [(time[0], time[3], centre), (time[7], time[7], get('S_PP_TIME') + bytes([ADD]))],
+             'buildShowFace': [(size[1], size[2], get('PUCK_R') + number(22) + bytes([MULTIPLY]) + number(57) + bytes([DIVIDE])),
+                               (lines[0], lines[11], share('PUCK_R', -29) + share('PUCK_R', 5) + share('PUCK_R', 39))]}
+    out, changes = bytearray(abc), []
+    for method, found in edits.items():
+        body, rows = seen[method]
+        if body[4] or max(abc[body[0] - 4:body[0]]) > 127 or abc[body[0] - 4] < 5:
+            raise _Unexpected('stack')
+        if any(op == LOOKUPSWITCH for _at, op, _n in rows):
+            raise _Unexpected('switch')
+        changes.append((body, found, [at for at, op, _n in rows if _OPERANDS.get(op) == 'j']))
+    for (length_at, code_at, code_end, _stack, _caught), found, jumps in sorted(changes, key=lambda x: -x[0][0]):
+        code = _moved(abc[code_at:code_end], sorted(found), jumps)
+        out[code_at:code_end] = code
+        out[length_at:code_at] = _u30(len(code))
+    return bytes(out)
+
+
+def _moved(code, edits, jumps):
+    """The code with each (start, end, new bytes) put in, and every branch still reaching the instruction it reached."""
+    def place_of(at):
+        if any(start < at < end for start, end, _new in edits):
+            raise _Unexpected('branch')
+        return at + sum(len(new) - (end - start) for start, end, new in edits if end <= at and start < at)
+    out = bytearray(code)
+    for at in jumps:
+        there = at + 4 + int.from_bytes(code[at + 1:at + 4], 'little', signed=True)
+        place_of(at)
+        out[at + 1:at + 4] = (place_of(there) - place_of(at + 4)).to_bytes(3, 'little', signed=True)
+    for start, end, new in reversed(edits):
+        out[start:end] = new
+    return bytes(out)
+
+
 def _hold_body(body, change=None):
     r = _Reader(body)
     at = (5 + (body[0] >> 3) * 4 + 7) // 8 + 4
@@ -358,12 +464,16 @@ def redraw(movie):
     return hold(movie, _redraw)
 
 
+def place(movie):
+    return hold(movie, _place)
+
+
 def versions(movie):
-    """The movie as each Overtime wrote it: as it is, held (0.1.35), redrawn after the turn (0.1.36), and with the face
-    repair too, which is how it is written now."""
+    """The movie as each Overtime wrote it: as it is, held (0.1.35), redrawn after the turn (0.1.36), with the face repair
+    too (0.1.41), and with the circle's words placed again, which is how it is written now."""
     held = hold(movie)
     turned = hold(held, lambda abc: _redraw(abc, set_face=False))
-    return movie, held, turned, redraw(held)
+    return movie, held, turned, redraw(held), redraw(place(held))
 
 
 def hold(movie, change=None):
