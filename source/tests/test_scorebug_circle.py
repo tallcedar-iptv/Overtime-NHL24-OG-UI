@@ -346,15 +346,15 @@ def test_a_change_of_the_time_writes_its_words_and_nothing_else(written, words, 
     assert movie['_ppTimeText'].written == []
 
 
-@pytest.mark.parametrize('label,time,puck,solid', [(13, 27, 57, True), (8, 12, 57, True), (15, 32, 57, True), (30, 50, 57, False),
+@pytest.mark.parametrize('label,time,puck,fits', [(13, 27, 57, True), (8, 12, 57, True), (15, 32, 57, True), (30, 50, 57, False),
                                                    (30, 27, 57, False), (13, 27, 35, False), (13, 27, 90, True)])
-def test_the_waiting_face_is_faint_only_when_its_words_reach_out_of_the_disc(written, label, time, puck, solid):
+def test_the_waiting_face_is_too_faint_to_show_through_a_fading_scorebug(written, label, time, puck, fits):
     movie = Movie(written[0], label, time, puck)
     for face in (None, 'prime', 'goal'):
         if face:
             movie.call('setFace', face)
         movie.waiting()
-        assert movie['_facePP'].alpha == (1 if solid else 1 / 256), face
+        assert movie['_facePP'].alpha == (1 / 32 if fits else 1 / 256), face
     movie.call('flipTo', 'pp', 0)
     assert movie['_facePP'].alpha == 1
 

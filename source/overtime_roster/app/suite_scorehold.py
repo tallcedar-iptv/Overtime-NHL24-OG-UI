@@ -9,7 +9,7 @@ that does not look as expected is given back unchanged, and one that has the cha
 The Prime circle turns to show a power play. In the game its label and time are too high for the first moments each time a
 penalty is called, and right by themselves by the cut to the puck drop camera. The clock text, which is always on screen,
 is never wrong (why the game does this is not known). `steady` keeps the power play face like that: it is laid out once,
-the time too, and is never hidden; while another face is up it lies under the puck's opaque disc (nearly transparent only
+the time too, and is never hidden; while another face is up it lies very faint under the puck's opaque disc (fainter still
 for words too large to fit under it); a penalty brings it to the top without squeezing the circle first, and at most the
 time's words change then. Not seen in the game.
 
@@ -514,6 +514,7 @@ def _steady(abc):
         return (with_name(FINDPROPSTRICT, 'setFieldText') + get('_ppTimeText') + value + get('C_TEXT')
                 + with_name(CALLPROPVOID, 'setFieldText', 3))
     faint = byte(1) + _number(256) + bytes([DIVIDE])      # the faintest a movie can hold
+    dim = byte(1) + byte(32) + bytes([DIVIDE])
 
     # the whole layout of the time, once, in a field wide enough for the longest one
     laid = (write(string('10:00'))
@@ -539,11 +540,12 @@ def _steady(abc):
     second = outside('_ppTimeText', 'S_PP_TIME', 14)
     measure = (outside('_ppLabel', 'S_PP_LABEL', 30) + bytes([DUP]) + jump(IFTRUE, bytes([POP]) + second)
                + jump(IFFALSE, hide))
-    ready = laid + measure + write(string('2:00'))
+    ready = laid + get('_facePP') + dim + with_name(SETPROPERTY, 'alpha') + measure + write(string('2:00'))
 
-    # solid (1) under the disc, faint for the words that reach out of it
+    # Under the disc: 3 % and not solid, or the words show through the circle each time the scorebug fades in or out (a
+    # see-through parent makes each layer see-through); not 0, which a player may skip. The faintest for words that reach out.
     under = (get('_facePP') + read('_facePP', 'mouseEnabled') + bytes([IFTRUE]) + (len(faint) + 4).to_bytes(3, 'little') + faint
-             + jump(JUMP, byte(1)) + with_name(SETPROPERTY, 'alpha') + move(byte(0)))
+             + jump(JUMP, dim) + with_name(SETPROPERTY, 'alpha') + move(byte(0)))
     top = (get('_facePP') + byte(1) + with_name(SETPROPERTY, 'alpha')
            + move(read('_puckFace', 'numChildren') + byte(1) + bytes([SUBTRACT])))
     # drawPP: if the field has other words than the time (none counts as a blank), write it
