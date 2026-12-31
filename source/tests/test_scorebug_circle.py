@@ -85,13 +85,31 @@ class Clip:
         self.children.insert(at, child)
 
 
+def _words(text, size):
+    """About how wide the movie's heavy font draws it."""
+    return sum(0.3 if c in ': ' else 0.62 for c in text) * size
+
+
+class Field:
+    """A text field that notes which of its properties are written."""
+
+    def __init__(self):
+        self.__dict__.update(text=' ', width=0.0, height=0.0, x=0.0, y=0.0, autoSize='left', align='left', written=[])
+
+    def __setattr__(self, name, value):
+        self.written.append(name)
+        self.__dict__[name] = value
+
+
 class Movie:
     """Just enough of the movie to run the face's own instructions: the puck's face, its disc and the four faces."""
 
-    def __init__(self, methods, instant=False):
+    def __init__(self, methods, label=13, time=27, puck=57):
         self.methods, self.tweens = methods, []
         self.values = {name: Clip(name) for name in ('_puckFace', '_facePrime', '_faceGoal', '_facePP', '_faceShow', '_ppTime')}
-        self.values.update(_instant=instant, _nextFace=None, _face=None, EASE_IN=1)
+        self.values.update(_instant=False, _nextFace=None, _face=None, EASE_IN=1, TextFieldAutoSize=type('A', (), {'LEFT': 'left'}), PUCK_R=puck, S_PP_LABEL=label, S_PP_TIME=time,
+                           C_TEXT=0xffffff, _warnTime=None, _ppTimeText=Field(), _ppLabel=Clip('_ppLabel'))
+        self['_ppLabel'].width = 6.6 * label + 4 + 0.9 * label + 4          # "POWER PLAY", and the slant
         self.disc = Clip('disc')
         face = self['_puckFace']
         for name in (self.disc, self['_facePrime'], self['_faceGoal']):
@@ -105,6 +123,24 @@ class Movie:
     def __getitem__(self, name):
         return self.values[name]
 
+    def setFieldText(self, field, words, colour):     # the movie's own: colour, words, format; no layout
+        field.text = words or ' '
+
+    def roomy(self, field, size):                     # the movie's own: a fixed, centred field around the words
+        field.autoSize, field.align = 'none', 'center'
+        field.width, field.height = _words(field.text, size) + 4 + 0.9 * size, 1.5 * size
+
+    def capTop(self, size):
+        return -size * 0.6 - 2
+
+    def write_time(self, words):
+        """A call or a tick: drawPP up to the ring, which is drawn, not laid out."""
+        self.values['_warnTime'] = words
+        rows = self.methods['drawPP']
+        end = next(i for i, x in enumerate(rows) if x[1:] == (hold.GETLEX, '_ppArc'))
+        del self['_ppTimeText'].written[:]
+        self.run(rows[:end], [])
+
     def stopTweens(self, clip):
         self.tweens = [t for t in self.tweens if t[0] is not clip]
 
@@ -112,6 +148,8 @@ class Movie:
         self.tweens.append((clip, prop, to, rest))
 
     def call(self, name, *args):
+        if name in ('setFieldText', 'roomy', 'capTop'):
+            return getattr(self, name)(*args)
         if name in self.methods:
             if name == 'stopTweens':
                 return self.stopTweens(*args)
@@ -130,7 +168,7 @@ class Movie:
             del stack[len(stack) - count:]
             return found
         maths = {hold.ADD: lambda a, b: a + b, hold.SUBTRACT: lambda a, b: a - b, hold.MULTIPLY: lambda a, b: a * b,
-                 hold.DIVIDE: lambda a, b: a / b, hold.EQUALS: lambda a, b: a == b}
+                 hold.DIVIDE: lambda a, b: a / b, hold.EQUALS: lambda a, b: a == b, hold.GREATERTHAN: lambda a, b: a > b}
         while i < len(rows):
             _at, op, n = rows[i]
             i += 1
@@ -139,6 +177,12 @@ class Movie:
             elif op in (0x30, 0xef, 0xf0, 0xf1):
                 if op == 0x30:
                     stack.pop()
+            elif op == 0x29:
+                stack.pop()
+            elif op == 0x2a:
+                stack.append(stack[-1])
+            elif op == hold.NEGATE:
+                stack.append(-stack.pop())
             elif op == 0x60:
                 stack.append(self.values[n])
             elif op in (0x5d, 0x5e):
@@ -151,7 +195,7 @@ class Movie:
                 a, b = take(2)
                 stack.append(maths[op](a, b))
             elif op == 0x66:
-                stack.append(getattr(stack.pop(), n))
+                stack.append(getattr(stack.pop(), n, True) if n == 'mouseEnabled' else getattr(stack.pop(), n))
             elif op == 0x61:
                 target, value = take(2)
                 if target is self:
@@ -159,7 +203,8 @@ class Movie:
                 else:
                     setattr(target, n, value)
             elif op in (0x46, 0x4f):
-                count = {'addChild': 1, 'setChildIndex': 2, 'stopTweens': 1, 'setFace': 1, 'tween': 7}[n]
+                count = {'addChild': 1, 'setChildIndex': 2, 'stopTweens': 1, 'setFace': 1, 'tween': 7, 'setFieldText': 3,
+                         'roomy': 2, 'capTop': 1}[n]
                 params = take(count)
                 target = stack.pop()
                 result = self.call(n, *params) if target is self else getattr(target, n)(*params)
@@ -174,7 +219,7 @@ class Movie:
                     a, b = take(2)
                     go = (a == b) == (op == hold.IFEQ)
                 if go:
-                    i = where[n]
+                    i = where.get(n, len(rows))
             elif op == hold.RETURNVOID:
                 return None
             else:
@@ -189,7 +234,7 @@ class Movie:
     def waiting(self):
         """The power play face: drawn all the time, under the disc and as good as clear while another face is up."""
         face, pp = self['_puckFace'].children, self['_facePP']
-        assert pp.visible and face.index(pp) < face.index(self.disc) and pp.alpha <= 1 / 256
+        assert pp.visible and face.index(pp) < face.index(self.disc)
         assert self['_puckFace'].scaleX == 1 or self.tweens
 
 
@@ -259,16 +304,59 @@ def _value(rows, known):
 
 
 def test_label_and_time_are_apart_and_inside_the_circle_at_the_usual_sizes(written):
-    known = {'PUCK_R': 57, 'S_PP_TIME': 27}
-
-    def y_of(method, target):
-        rows = [x for x in written[0][method]]
-        begin = next(i for i, x in enumerate(rows) if x[1:] == (hold.GETLEX, target) and rows[i + 1][1:] == (hold.GETLEX, 'PUCK_R'))
-        end = next(i for i in range(begin, len(rows)) if rows[i][1:] == (hold.SETPROPERTY, 'y'))
-        return _value(rows[begin + 1:end], known)[-1]
-    label = y_of('buildPuck', '_ppLabel')
-    time = y_of('drawPP', '_ppTimeText') + 27 * 0.6 + 2
+    rows = written[0]['buildPuck']
+    begin = next(i for i, x in enumerate(rows) if x[1:] == (hold.GETLEX, '_ppLabel') and rows[i + 1][1:] == (hold.GETLEX, 'PUCK_R'))
+    end = next(i for i in range(begin, len(rows)) if rows[i][1:] == (hold.SETPROPERTY, 'y'))
+    label = _value(rows[begin + 1:end], {'PUCK_R': 57, 'S_PP_LABEL': 13})[-1]
+    time = Movie(written[0])['_ppTimeText'].y + 27 * 0.6 + 2
     assert -(57 - RING) < label - CAP * 13 / 2 and label + CAP * 13 / 2 < time - CAP * 27 / 2 and time + CAP * 27 / 2 < 57 - RING
+
+
+def test_the_time_is_laid_out_when_the_circle_is_built(written):
+    field = Movie(written[0])['_ppTimeText']
+    assert field.text == '2:00' and field.autoSize == 'none' and field.align == 'center'
+    assert field.x == -field.width / 2 + 2 and field.y == 57 * 0.14 - 27 * 0.6 - 2
+    for words in ('10:00', '5:00', '4:00', '0:09'):
+        assert _words(words, 27) + 4 <= field.width, words
+
+
+def test_the_times_words_are_read_as_a_fields_words_not_the_classs_own_text():
+    abc = _abc(_newest())
+    names, methods, bodies = hold._parse(abc)
+
+    def used(op):
+        return {n for number in methods.values() for _at, o, n in hold._code(abc, bodies[number]) if o == op and names[n] == 'text'}
+    read = {n for _at, o, n in hold._code(abc, bodies[methods['drawPP']]) if o == hold.GETPROPERTY and names[n] == 'text'}
+    assert read == used(hold.SETPROPERTY)
+
+
+def test_at_a_call_with_two_minutes_nothing_of_the_time_is_written(written):
+    movie = Movie(written[0])
+    movie.write_time('2:00')
+    movie.call('flipTo', 'pp', 0)
+    assert movie['_ppTimeText'].written == [] and movie.showing() == ['_facePP']
+
+
+@pytest.mark.parametrize('words,shown', [('1:59', '1:59'), ('10:00', '10:00'), ('0:09', '0:09'), ('', ' '), (None, ' ')])
+def test_a_change_of_the_time_writes_its_words_and_nothing_else(written, words, shown):
+    movie = Movie(written[0])
+    movie.write_time(words)
+    assert movie['_ppTimeText'].written == ['text'] and movie['_ppTimeText'].text == shown
+    movie.write_time(words)
+    assert movie['_ppTimeText'].written == []
+
+
+@pytest.mark.parametrize('label,time,puck,solid', [(13, 27, 57, True), (8, 12, 57, True), (15, 32, 57, True), (30, 50, 57, False),
+                                                   (30, 27, 57, False), (13, 27, 35, False), (13, 27, 90, True)])
+def test_the_waiting_face_is_faint_only_when_its_words_reach_out_of_the_disc(written, label, time, puck, solid):
+    movie = Movie(written[0], label, time, puck)
+    for face in (None, 'prime', 'goal'):
+        if face:
+            movie.call('setFace', face)
+        movie.waiting()
+        assert movie['_facePP'].alpha == (1 if solid else 1 / 256), face
+    movie.call('flipTo', 'pp', 0)
+    assert movie['_facePP'].alpha == 1
 
 
 def _logo_bottom(every):
