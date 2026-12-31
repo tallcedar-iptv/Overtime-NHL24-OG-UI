@@ -188,7 +188,7 @@ export function infoSpot(dot, pop) {
 
 // a "?" that explains more while the pointer is on it (or the keyboard is); a click keeps it open, Escape or a click
 // elsewhere closes it. sections: [{head, items: [text]}]; text: one paragraph instead. Short texts get a narrow box.
-export function Info({ title, sections = [], text, label = 'More about this', narrow }) {
+export function Info({ title, sections = [], text, label = 'More about this', narrow, warn }) {
   const dot = useRef(null);
   const pop = useRef(null);
   const timer = useRef(null);
@@ -239,9 +239,9 @@ export function Info({ title, sections = [], text, label = 'More about this', na
       <ul>${s.items.map((t, k) => html`<li key=${k}>${t}</li>`)}</ul>
     </div>`)}</div>`}
   </div>`;
-  return html`<button type="button" ref=${dot} class=${cls('info-dot', open && 'open')} aria-label=${label}
+  return html`<button type="button" ref=${dot} class=${cls('info-dot', open && 'open', warn && 'warn')} aria-label=${label}
       aria-expanded=${open} onMouseEnter=${show} onMouseLeave=${hide} onFocus=${show} onBlur=${hide}
-      onClick=${(e) => { e.stopPropagation(); pinned ? close() : setPinned(true); }}>?</button>
+      onClick=${(e) => { e.stopPropagation(); pinned ? close() : setPinned(true); }}>?${warn && html`<span class="info-mark" aria-hidden="true">!</span>`}</button>
     ${box && createPortal(box, document.body)}`;
 }
 

@@ -124,13 +124,15 @@ const BOOST_INFO = [
   { head: 'Upscaler', items: ['How the game\'s picture is scaled up. Off: plain scaling. FSR: sharper edges, on any card.',
     { dlss: "DLSS: NVIDIA's, on RTX cards. The quality mode only tells DLSS how to work, not the size the game draws at. DLAA is meant for an output of 1920 x 1080." },
     'Sharpness: to the right is sharper. Too much gives bright edges.'] },
-  { render: true, head: 'Render resolution', items: ['How finely the game draws. 720p is the lightest on the graphics card, 1080p is the game\'s own size.',
-    'Automatic picks 720p for a card with 4 GB or less and 1080p for the rest. Nothing in the game folder is changed.'] },
-  { need: 'fps', head: 'Frame rate', items: ['The most frames a second. Above 60 needs a fast processor. With uneven frames, try 60 or 90.'] },
+  { render: true, head: 'Render resolution', items: ['How finely the game draws. 1080p is the game\'s own size and what Automatic uses; 1440p and 4K are experimental.',
+    'Nothing in the game folder is changed.'] },
+  { need: 'fps', head: 'Frame rate', items: ['The most frames a second. NHL 24 is made for 60: a higher limit needs a fast processor and gives rougher dips.'] },
+  { need: 'cutscenes', head: 'Cutscenes and menus', items: ['Full speed: they run up to the frame rate limit.',
+    'Steady 30, as on the console: less work for the graphics card there, and a frame that is a little late is shown as soon as it is ready, in play too. With another limit than 60 it is half the limit. Not yet seen in the game.'] },
   { head: 'V-Sync', items: ['On: no tearing, a little more delay. Off: the newest finished frame is shown, with little delay.'] },
   { need: 'frame_gen', head: 'Experimental frame generation', items: [
-    "It works the graphics card much harder: an RTX 5050 laptop with 8 GB went to 99%. Use it with 12 GB or more of graphics memory, and leave it off if the game already runs well. NVIDIA frame generation adds frames between the game's own. It needs an RTX 40 or 50 card and NVIDIA's six files beside nhl24.exe; those six files do not come with Overtime.",
-    'V-Sync goes off while it is on. It comes back as it was when you turn it off.'] },
+    'No longer offered: it works the graphics card much harder (an RTX 5050 laptop with 8 GB went to 99%). The switch shows only while it is on, so that you can turn it off; it cannot be turned on again here.',
+    'V-Sync comes back as it was when you turn it off.'] },
   { need: 'pro', head: 'PS4 Pro mode', items: ['The game runs as on a PS4 Pro, with finer shadows and reflections. Experimental, and it needs plenty of graphics memory: leave it off on a card with 8 GB or less if the game slows down.'] },
   { need: 'lod', head: 'Textures', items: ['Subtle and Sharp show more detail on jerseys and ice. Sharp can shimmer.', '16x filtering keeps ice and boards sharp at an angle.'] },
   { head: 'F9 overlay', items: ['F9 in the game shows FPS, graphics card, memory and more: off, compact, detailed.',
@@ -155,9 +157,16 @@ function Sharpness({ sharp, off, onSet }) {
       onPointerUp=${done} onKeyUp=${done} onBlur=${done}/><b>${Math.round(now / 10)} %</b></span>`;
 }
 
+// A row's note is behind its "?", not on the page; a note that reports a problem marks the "?" with a "!".
+function About({ label, note, tone }) {
+  if (!note) return null;
+  const warn = tone === 'caution' || tone === 'bad';
+  return html`<${Info} title=${label} text=${note} narrow warn=${warn}
+    label=${warn ? `${label}: there is a problem. More about it` : `${label}: more about it`}/>`;
+}
+
 function Row({ label, title, note, tone, wide, children }) {
-  return html`<div class=${cls('su-state su-res', wide && 'su-wide')} title=${title}><span class="su-st">${label}</span>${children}</div>
-    ${note && html`<div class=${cls('su-news', tone)}>${note}</div>`}`;
+  return html`<div class=${cls('su-state su-res', wide && 'su-wide')} title=${title}><span class="su-st">${label}<${About} label=${label} note=${note} tone=${tone}/></span>${children}</div>`;
 }
 
 function RenderRow({ r, off }) {
@@ -171,7 +180,7 @@ function RenderRow({ r, off }) {
 function Choices({ c, r, off }) {
   const set = (id, v) => call('setup_set', id, v, c.rev);
   return html`
-    <${Row} label="Output size" note=${html`The game draws at ${r ? r.drawn : '1920 x 1080'} and is scaled to ${c.mode === 'window' ? `this size (${c.size.replace('x', ' x ')})` : 'your screen'}.${c.size_note && html` <span class=${c.size_tone}>${c.size_note}</span>`}`}>
+    <${Row} label="Output size" tone=${c.size_note ? c.size_tone : ''} note=${`The game draws at ${r ? r.drawn : '1920 x 1080'} and is scaled to ${c.mode === 'window' ? `this size (${c.size.replace('x', ' x ')})` : 'your screen'}.${c.size_note ? ` ${c.size_note}` : ''}`}>
       <${Segmented} options=${c.sizes} value=${c.size} disabled=${off} onChange=${(v) => set('size', v)}/><//>
     <${Row} label="Display">
       <${Segmented} options=${c.modes} value=${c.mode} disabled=${off} onChange=${(v) => set('mode', v)}/>
@@ -179,10 +188,13 @@ function Choices({ c, r, off }) {
         <${Switch} on=${c.vsync} disabled=${off || c.frame_gen} onChange=${(v) => set('vsync', v)}>V-Sync<//></span><//>
     ${'frame_gen' in c && html`<${Row} label="Experimental frame generation" wide
       note=${c.frame_gen_note} tone=${c.frame_gen_why ? 'caution' : ''}>
-      <${Switch} on=${c.frame_gen} disabled=${off || (!c.frame_gen && !!c.frame_gen_why)} label="Experimental frame generation"
+      <${Switch} on=${c.frame_gen} disabled=${off} label="Experimental frame generation"
         onChange=${(v) => set('frame_gen', v)}>${c.frame_gen ? 'On' : 'Off'}<//><//>`}
-    ${'fps' in c && html`<${Row} label="Frame rate"><${Segmented} options=${c.rates} value=${c.fps} disabled=${off}
+    ${'fps' in c && html`<${Row} label="Frame rate" note=${c.fps_note}><${Segmented} options=${c.rates} value=${c.fps} disabled=${off}
       onChange=${(v) => set('GPU.vblank_frequency', v)}/><//>`}
+    ${'cutscenes' in c && html`<${Row} label="Cutscenes and menus" wide note=${c.cutscene_note}>
+      <${Segmented} options=${c.cutscene_choices} value=${c.cutscenes} disabled=${off}
+        onChange=${(v) => set('GPU.ignore_flip_rate', v)}/><//>`}
     <${Row} label="Upscaler" note=${c.dlss_why} tone="caution">
       <${Segmented} options=${c.upscalers} value=${c.upscaler} disabled=${off} onChange=${(v) => set('upscaler', v)}/><//>
     ${c.qualities && html`<${Row} label="DLSS quality"><${Segmented} options=${c.qualities} value=${c.quality} disabled=${off}
@@ -203,7 +215,7 @@ const VIEWS = [{ value: 'off', label: 'Off', title: 'Hidden until you press F9' 
 
 function OverlayRow({ s }) {
   const p = s.perf;
-  return html`<${Row} label="F9 overlay" note=${p.on && (p.fps ? html`The game starts with <code>${s.perf_env.join(' ')}</code> for the FPS.` : 'Without FPS: the game starts as its own launcher starts it.')}>
+  return html`<${Row} label="F9 overlay" note=${p.on && (p.fps ? `The game starts with ${s.perf_env.join(' ')} for the FPS.` : 'Without FPS: the game starts as its own launcher starts it.')}>
     <${Switch} on=${p.on} label="F9 overlay" onChange=${(v) => call('setup_perf', 'on', v)}/>
     ${p.on && html`<span class="su-every su-view">At the start</span><${Segmented} options=${VIEWS} value=${p.view} onChange=${(v) => call('setup_perf', 'view', v)}/>
       <span class="su-every"><${Switch} on=${p.fps} onChange=${(v) => call('setup_perf', 'fps', v)}>Show FPS<//></span>`}
