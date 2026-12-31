@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.1.44
+
+This version is for the old look, which stopped at v0.1.43 for UI and AI assistant changes: 0.1.44 is fixes only.
+
+### Scorebug
+- **Prime scorebug:** the power play words and the opening badge no longer lie on each other, and the power play time is ready before a penalty, so
+  nothing is shifted down. Not yet seen in the game.
+
+### Setup
+- **A weaker PC keeps its resolution.** 720p is gone. **Settings for a weaker PC** switches PS4 Pro mode off, takes the frame rate limit back to 60 and runs
+  cutscenes and menus at the game's own 30 FPS. **Put my settings back** undoes it.
+- **Cutscenes and menus** is a new row: full speed, or **Steady 30** as on the console. Steady 30 is not yet seen in the game.
+- **Frame generation can no longer be switched on.** Its switch shows only while it is on, so that you can switch it off.
+- **Notes are behind a ?** on their row, with a small **!** when there is a problem.
+- **Window size and frame rate limit** in Game settings are lists to pick from. A value you set by hand stays in the list.
+
+### Mods
+- New files a mod left behind no longer stop **Install**. Files still changed are explained in two sentences with what to do, the list opens with
+  **Show files**, and the buttons no longer lie on the text.
+- Checking and installing wait less.
+
+### Less waiting
+- The roster download and update are faster, and a second change from Suite no longer reads the whole game again.
+
+### Updates
+- **Check for updates** looks only at the old look's own releases (Overtime-NHL24-OG-UI), so the new look is never put in its place.
+
 ## 0.1.43
 
 ### Setup
