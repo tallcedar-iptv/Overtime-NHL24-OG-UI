@@ -368,6 +368,9 @@ The package reader (`mods_pkg.py`) validates the local `CIMSPKG1` container stri
 ranges, blob tiling) and stores only a manifest snapshot. The engine (`mods_engine.py`) is headless: root/version facts,
 refusal matrix, per-entry stock/installed state, its own disk-headroom formula, backup (`backups/mods/<stamp>/state.json`,
 `manifest.json`, `data.bin`), atomic temp+flush+replace writes with read-back, rollback, cancel and clean revert.
+An `add` file already there with the mod's content counts as stock: it is not rewritten, a failed install leaves it
+(`was_there` in the record) and Revert removes it. A folder the package cannot go on is told in `changes.conflict`, two
+sentences; the files are behind **Show files**.
 Credit: "Centre Ice Mods" for the rating model and the `.cimspkg` format/engine ideas; this is an independent stdlib
 reimplementation and ships no Centre Ice code, binaries, `.cimspkg` payloads or game files; the two scorebug style movies
 are bundled and credited in `NOTICE.md`. Tests use synthetic packages and temp fake

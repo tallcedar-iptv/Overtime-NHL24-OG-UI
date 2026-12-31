@@ -12,7 +12,7 @@ const STATUS = {
   stock: { tone: 'good', text: 'Your game matches the stock version this mod needs. Ready to install.' },
   installed: { tone: 'good', text: 'Installed by Overtime. Suite synced to the current game files.' },
   partial: { tone: 'caution', text: 'A previous install did not finish. Revert it first.' },
-  conflict: { tone: 'caution', text: 'Some game files are not the originals this mod needs; they are listed below. ' },
+  conflict: { tone: 'caution', text: 'Some game files are not the originals this mod needs.' },
   blocked: { tone: 'bad', text: 'This mod cannot be installed on this game folder right now.' },
   outdated: { tone: 'caution', text: 'A different version of this mod was installed by Overtime. Revert it first.' },
   'no-package': { tone: '', text: 'Choose a .cimspkg mod package from your PC.' },
@@ -136,6 +136,9 @@ function PackageCard({ u, typing, setTyping, typed, setTyped, typedRef, changeTy
   <//>`;
 }
 
+// What a file in the way is, in the player's words (the checker's states).
+const FILE_STATE = { installed: 'already has the mod', different: 'changed', missing: 'missing' };
+
 function ChangesCard({ u }) {
   const c = u.changes;
   const st = STATUS[u.item.status] || STATUS.unknown;
@@ -143,7 +146,7 @@ function ChangesCard({ u }) {
   const showRevert = Boolean(u.can.revert || backup.dir || backup.status);
   return html`<${Card} n="3" title="Changes" grow className="md-changes">
     <div class="card-body md-body">
-      <div class=${cls('md-status', st.tone)} role="status">${st.text}${u.item.status === 'conflict' ? c.hint : ''}</div>
+      <div class=${cls('md-status', st.tone)} role="status">${c.conflict || st.text}</div>
       ${u.check_confirmed && html`<div class="md-note" role="status">Suite synced to the current game files.</div>`}
       ${u.busy && html`<${ProgressBar} active=${true} indeterminate=${true} label="Mods step running"/>`}
       ${c.own && html`<div class="md-note">Overtime takes its own edits off first: ${c.own}.</div>`}
@@ -158,7 +161,10 @@ function ChangesCard({ u }) {
         <div>Free space: ${(c.game_free / (1 << 30)).toFixed(1)} GB on the game drive and ${(c.backup_free / (1 << 30)).toFixed(1)} GB on the backup drive.</div>
         ${c.same_volume && html`<div>Both are on the same drive: about ${c.need_total_text} is needed in all.</div>`}
       </div>
-      ${(c.problems || []).slice(0, 15).map((pr, i) => html`<div key=${i} class="md-problem"><b>${pr.path}</b>: ${pr.state}</div>`)}
+      ${(c.problems || []).length > 0 && html`<details class="md-files">
+        <summary>Show files (${c.problems.length})</summary>
+        ${c.problems.map((pr, i) => html`<div key=${i} class="md-file"><span>${pr.path}</span><span>${FILE_STATE[pr.state] || pr.state}</span></div>`)}
+      </details>`}
       ${backup.problem && html`<div class="md-problem" role="alert">${backup.problem}</div>`}
       ${backup.dir && html`<div class="md-note">Last backup: ${backup.dir}${backup.when ? ` (${backup.when})` : ''}${backup.status ? ` · ${backup.status}` : ''}</div>`}
     </div>

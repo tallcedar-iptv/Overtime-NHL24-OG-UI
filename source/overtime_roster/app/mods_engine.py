@@ -40,8 +40,8 @@ MSG_PROCESSES = 'Windows does not say which programs run, so the game files were
 MSG_ALREADY_INSTALLED = '"{name}" {version} is already installed by Overtime. Revert it first.'
 MSG_INSTALLING = 'A previous install did not finish. Revert it first to put the stock files back.'
 MSG_OUTDATED = 'A different version of this mod was installed by Overtime. Revert it first.'
-MSG_ALREADY_IN_PLACE = ("Some of this mod's files are already in place, but there is no backup to undo them. "
-                        "Restore the stock game files first.")
+MSG_ALREADY_IN_PLACE = ("Some of this mod's files are already in the game, and Overtime has no backup to undo that. "
+                        "Copy your original game and game-UPDATE folders back in, then check again.")
 MSG_NO_OVERTIME_STATE = 'No mod is installed by Overtime in this game folder.'
 
 
@@ -579,9 +579,9 @@ def _entry_state_impl(entry, root, hashfn, cancelled=None, hashes=None):
             return {'state': 'stock', 'exists': False, 'actual_size': None, 'sha256': None, 'why': 'file is absent'}
         if actual_size == mod_size:
             h = digest()
-            if h == mod_sha:
-                return {'state': 'installed', 'exists': True, 'actual_size': actual_size, 'sha256': h,
-                        'why': 'mod file matches'}
+            if h == mod_sha:        # left from an earlier install: nothing to write; Revert takes it out (stock: no file)
+                return {'state': 'stock', 'exists': True, 'actual_size': actual_size, 'sha256': h,
+                        'why': 'already there, the same as the mod'}
             return {'state': 'different', 'exists': True, 'actual_size': actual_size, 'sha256': h,
                     'why': 'contents differ'}
         return {'state': 'different', 'exists': True, 'actual_size': actual_size, 'sha256': None, 'why': 'size differs'}
@@ -643,7 +643,9 @@ def plan_entry_disk(entry, root, actual_size, hash_file=None):
     stock = entry.get('stock_size', 0)
     mod = entry.get('mod_size', 0)
     eff = 'add' if action == 'put' and actual_size is None else action
-    if eff == 'add':
+    if eff == 'add' and actual_size == mod and mod:             # already there (the stock check compares its content)
+        growth, saved, peak = 0, 0, 0
+    elif eff == 'add':
         growth, saved, peak = mod, 0, mod
     elif eff == 'delete':
         growth, saved, peak = 0, stock, stock
@@ -1063,10 +1065,34 @@ def _still_stock(root, rec, hashfn):
         and _call_hash(hashfn, target) == rec['stock_sha256']
 
 
-def _rollback(root, state_entries, state, backup_dir, data_path, hashfn):
+def _keep_added(root, entry, package_path, hashfn):
+    """A new file that was there before this install stays, with the content it had: the package's."""
+    target, exists = _check_target_plain(root, entry['path'])
+    size, sha = entry['mod_size'], entry['mod_sha256']
+    if exists and os.path.getsize(target) == size and _call_hash(hashfn, target) == sha:
+        return
+    temp = target + RESTORE_SUFFIX
+    try:
+        _remove_temp(temp)
+        with open(temp, 'wb') as out:
+            out.truncate(size)
+            _write_ranges_from_inflate(package_path, entry, out, None)
+        durable.flush(temp)
+        if _call_hash(hashfn, temp) != sha:
+            raise ModsError(f'The restored file did not verify: {entry["path"]}.')
+        _replace(temp, target)
+    finally:
+        _remove_temp(temp)
+
+
+def _rollback(root, state_entries, state, backup_dir, data_path, hashfn, package):
     failures = []
+    there = {e['path']: e for e in package['entries']}
     for rec in reversed(list(state_entries)):
         try:
+            if rec.get('was_there'):
+                _keep_added(root, there[rec['path']], package['package']['path'], hashfn)
+                continue
             if _still_stock(root, rec, hashfn):
                 continue                    # copying it again needs its size free, and another program may hold it
             _restore_entry(root, rec, data_path, hashfn, cancelled=None)
@@ -1245,12 +1271,16 @@ def apply(root, package, snapshot, backups_dir, *, report=None, cancelled=None, 
             rec = {'path': entry['path'], 'action': eff_action, 'stock_size': stock_size_rec,
                    'stock_sha256': stock_sha_rec, 'mod_size': mod_size_rec, 'mod_sha256': mod_sha_rec,
                    'saved': saved}
+            if action == 'add' and exists:
+                rec['was_there'] = True             # a failed install leaves it; Revert takes it out
             state_entries.append(rec)
             state['entries'] = state_entries
             _write_state(backup_dir, state)
             temp = target + NEW_SUFFIX
             try:
-                if eff_action == 'delete':
+                if rec.get('was_there'):
+                    pass                            # the stock check read it: it is the mod's file already
+                elif eff_action == 'delete':
                     if exists:
                         os.remove(target)
                     if os.path.lexists(target):
@@ -1304,7 +1334,7 @@ def apply(root, package, snapshot, backups_dir, *, report=None, cancelled=None, 
                 raise Cancelled(_join_sentence('Cancelled.', 'Nothing was changed.')) from err
             why = str(err) or 'The install failed.'
             raise ModsError(_join_sentence(why, 'Nothing was changed.'), code=getattr(err, 'code', '')) from err
-        failures = _rollback(root, state_entries, state or {}, backup_dir, data_path, hashfn)
+        failures = _rollback(root, state_entries, state or {}, backup_dir, data_path, hashfn, package)
         if not failures:
             _drop_backup(backup_dir)
             if isinstance(err, Cancelled):
