@@ -1,4 +1,38 @@
-# Overtime NHL 24
+# Overtime NHL 24 (the old look)
+
+**This is the old look of Overtime NHL 24. It stopped at v0.1.43 for UI and AI assistant changes; v0.1.44 adds fixes only.**
+The new look is at [tallcedar-iptv/Overtime-NHL24](https://github.com/tallcedar-iptv/Overtime-NHL24).
+
+To stay on the old look, take **0.1.44**. **Check for updates** in 0.1.44 looks only at this repository. **Check for
+updates** in 0.1.43 looks at the main repository and offers the new look.
+
+**Setup.** Pick your game, build and roster, and set how the game runs.
+
+<img src="docs/screenshots/setup.png" alt="Setup tab" width="100%">
+
+**Patch.** Bring your roster to today's NHL; nothing is written until you Apply and Save.
+
+<img src="docs/screenshots/patch.png" alt="Patch tab" width="100%">
+
+**Roster.** Pick a team, pick a player and change his card.
+
+<img src="docs/screenshots/roster.png" alt="Roster tab" width="100%">
+
+**Lines.** Put players where you want them, line by line.
+
+<img src="docs/screenshots/lines.png" alt="Lines tab" width="100%">
+
+**Strategy.** Choose how the team and each line play.
+
+<img src="docs/screenshots/strategy.png" alt="Strategy tab" width="100%">
+
+**Mods.** Install your own mod package, with a backup you can go back to.
+
+<img src="docs/screenshots/mods.png" alt="Mods tab" width="100%">
+
+**Suite, Scorebug.** See the Prime Video scorebug on a full screen before you write it to the game.
+
+<img src="docs/screenshots/suite-scorebug.png" alt="Suite, Scorebug tab" width="100%">
 
 Overtime NHL 24 is a Windows app that starts NHL 24 on PC, sets its picture options, and edits the rosters, lines and
 strategies in your custom roster saves. It can update a roster to today's NHL from NHL.com, Daily Faceoff and the AHL,
@@ -7,12 +41,8 @@ tab handles textures, the scorebug and the arena center logos.
 
 You supply your own NHL 24 game files. The repository holds none.
 
-| | | |
-|---|---|---|
-| ![Setup tab](docs/screenshots/setup.png) | ![Roster tab](docs/screenshots/roster.png) | ![Scorebug page in the Suite tab](docs/screenshots/suite-scorebug.png) |
-
-Current version: **0.1.43**. Every version is on the
-[Releases page](https://github.com/tallcedar-iptv/Overtime-NHL24/releases), newest first.
+Current version: **0.1.44**, the old look's last version. It is on this archive's
+[Releases page](https://github.com/tallcedar-iptv/Overtime-NHL24-OG-UI/releases).
 
 ## Getting started
 
@@ -20,7 +50,7 @@ You need Windows 11 or 10 (64-bit) and your own dumped NHL 24 game files (`game\
 emulator reserves 8.2 GB of memory when the game starts, and Setup warns you when less than 5 GB of RAM is free. The
 DLSS upscaler needs an NVIDIA graphics card and `nvngx_dlss.dll`.
 
-1. Open the [Releases page](https://github.com/tallcedar-iptv/Overtime-NHL24/releases). Download
+1. Open the [Releases page](https://github.com/tallcedar-iptv/Overtime-NHL24-OG-UI/releases). Download
    `Overtime-NHL24-X.Y.Z.zip` and extract it to a folder you can write to, for example
    `C:\Apps\PC Gaming\Overtime-NHL24`. The ZIP holds `OvertimeNHL24.exe`, the included emulator build in
    `emulator\dist\` and the source. If you download only `OvertimeNHL24.exe`, put it in its own folder; Setup can
@@ -53,13 +83,10 @@ Save bar sits above the Help bar. **My edits** lists every change and can undo i
 | **F9** (in the game) | Cycle the performance overlay |
 
 ### Setup
-![Setup tab](docs/screenshots/setup.png)
-
 - Pick the game folder, the build and the roster you work on.
 - Set output size, display mode, frame rate and upscaler for the build, and rebind controls.
-- **Experimental frame generation** (on a 1.1.6 or newer Tallcedar-native build, an RTX 40 or 50 card and with NVIDIA's
-  six files beside `nhl24.exe`; those files do not come with Overtime). It works the card much harder:
-  use it with 12 GB or more of graphics memory. Turning it on turns V-Sync off and turning it off puts V-Sync back as it was.
+- **Cutscenes and menus:** full speed, or **Steady 30** as on the console. Steady 30 is not yet seen in the game.
+- **Frame generation** can no longer be switched on. Its switch shows only while it is on, so that you can switch it off.
 - **Hide Overtime while you play** (on by default, in Boost performance) steps the app aside once NHL 24's window is there and
   brings it back when the game closes.
 - **Franchise copies** lists changed `BeAGM` Franchise saves copied before Play, with **Put back**.
@@ -70,8 +97,6 @@ Save bar sits above the Help bar. **My edits** lists every change and can undo i
 - Press **Check again** if a warning (a missing DLL, low memory) is shown, then **Play NHL 24**.
 
 ### Patch
-![Patch tab](docs/screenshots/patch.png)
-
 - **Roster update** brings the open roster to today's NHL: moves, new players, who left, jersey numbers, captains,
   Daily Faceoff lines and AHL clubs. Each part has a switch.
 - **Roster + ratings** adds the Ratings Model, which rates NHL and AHL players from raw stats.
@@ -86,8 +111,6 @@ Save bar sits above the Help bar. **My edits** lists every change and can undo i
 - A card for checking newer hilals and HajDEO builds is on the same tab.
 
 ### Roster
-![Roster tab](docs/screenshots/roster.png)
-
 - Pick a team on the left, a player in the middle, and edit his card on the right: attributes, overall, number,
   position, type, role, potential, X-Factors.
 - **New player...**, **Move / trade...** and **Release...** change who is on which club.
@@ -101,22 +124,16 @@ Save bar sits above the Help bar. **My edits** lists every change and can undo i
 - Press **Apply** on the card, then save with the Save bar.
 
 ### Lines
-![Lines tab](docs/screenshots/lines.png)
-
 - Even strength, power play, penalty kill, 4 on 4, 3 on 3, extra attacker, shootout and letters.
 - Click a place, then click a player for it.
 - **Fill from Daily Faceoff** shows the lines the site lists before you apply them. **Deal all lines again** fills every
   unit by overall and position.
 
 ### Strategy
-![Strategy tab](docs/screenshots/strategy.png)
-
 - Team, forward line and defence pair strategies for each club. Fields whose effect is not known are hidden. Tick **Show the 4 hidden values** to see them.
 - Penalty kill and power play strategies are not editable and keep their values.
 
 ### Mods
-![Mods tab](docs/screenshots/mods.png)
-
 - Installs a `.cimspkg` mod package that you already have. Overtime does not include or download one.
 - **Scan package** lists what any `.cimspkg` holds by type, such as jerseys, portraits, masks or ice. Tick what you want;
   rosters and ratings start unticked. With portraits in the package, an off-by-default **Even out player portraits** option
@@ -127,16 +144,12 @@ Save bar sits above the Help bar. **My edits** lists every change and can undo i
 ### Suite
 The Suite has ten pages along the top: Game, Settings, Textures, Jerseys, Center Ice, Scorebug, Teams & DB, Tuner, Mods & restore and Package.
 
-![Game page](docs/screenshots/suite-game.png)
-
 - **Game** checks the game folder and installs your own US 1.60 update (**Choose PKG...** or **Choose game-UPDATE
   folder...**, then **Check update** and **Install update**).
 - **Settings** sets the Oodle library and an optional style movie folder.
 - **Textures** shows the game's pictures by type (logos, jerseys, gear, arenas and more) and by team, or searches them by
   name. Pick one to preview it, export it as PNG, or add a replacement picture to the mod list. A picture of another shape
   says it will be stretched to fit.
-
-![Textures page](docs/screenshots/suite-textures.png)
 
 - **Jerseys** shows every team's jerseys as cards, with the picked one in 3D and its pictures beside it: replace a picture
   with your own, export it, or restore the old one. **Unused** lists jerseys that are in the game's files but on no team's
@@ -145,26 +158,20 @@ The Suite has ten pages along the top: Game, Settings, Textures, Jerseys, Center
 - **Scorebug** writes the ESPN+ or NHL on Prime Video scorebug to the game, with a live preview. Pick **EA default** as the style and press
   **Restore EA default** to put the original back. Packs import and export as `.nhl24bug` files.
 
-![Scorebug page](docs/screenshots/suite-scorebug.png)
-
 - **Center Ice** sets an arena's center logo for slots 0 to 33 from a picture file, or from a TheFaceoff.net link when
   you press **Fetch**.
-
-![Center Ice page](docs/screenshots/suite-centerice.png)
 
 - **Teams & DB** shows each team's pictures and colours; its **Database** switch opens the game's roster databases and loose `.db` files. **Mods & restore** applies and undoes your mod
   list. **Package** builds and inspects `.cimspkg` files.
 
 ### About
-![About window](docs/screenshots/about.png)
-
 - **About** (top left) lists credits and has **Check for updates**. **Logs** shows the app's log.
 
 ## Features
 
 **Play and emulator settings.** Starts NHL 24 on Tallcedar-native, hilals or HajDEO builds. Sets output size, display,
-frame rate, V-Sync, upscaler and (with a 1.1.6 or newer Tallcedar-native build and NVIDIA's six files) **Experimental
-frame generation**, for cards with 12 GB or more of graphics memory; NVIDIA's six files do not come with Overtime.
+frame rate, V-Sync, upscaler and whether cutscenes and menus run at full speed. Frame generation can no longer be
+switched on.
 Shows a warning when a DLL is missing. Each build keeps its own saves, settings and shader cache.
 
 **Editing rosters, lines and strategy.** Edits attributes, bio, role and potential, creates players, trades, releases,
@@ -205,7 +212,7 @@ editor and a `.cimspkg` builder. Overtime reads and writes the Centre Ice Moddin
 1% lows, GPU use, temperature, video memory, CPU and RAM. F9 is also the emulator's pause key, and the overlay takes it
 while the game is in front. Session logs are written to `%LOCALAPPDATA%\OvertimeNHL24\logs\perf`.
 
-**In-app updater.** Downloads and installs the newest published release.
+**In-app updater.** Downloads and installs the newest release of this archive. It never puts the new look in its place.
 
 ## What you bring
 
@@ -258,6 +265,27 @@ If you started on 0.1.22 or older and a "Failed to load Python DLL" box appears 
 - US 01.00 alone is read-only for the Suite. US 01.00 with the US 1.60 update allows writes, with the game closed. EU is
   read-only.
 - The scorebug preview is rendered with Ruffle and may differ in small ways from the game.
+
+## What's new in 0.1.44
+
+Fixes only: the old look stopped at v0.1.43 for UI and AI assistant changes.
+
+- **Prime scorebug:** the power play words and the opening badge no longer lie on each other, and the power play time is
+  ready before a penalty, so nothing is shifted down. Not yet seen in the game.
+- **A weaker PC keeps its resolution:** 720p is gone. **Settings for a weaker PC** switches PS4 Pro mode off, takes the
+  frame rate limit back to 60 and runs cutscenes and menus at the game's own 30 FPS. **Put my settings back** undoes it.
+- **Cutscenes and menus** is a new row: full speed, or **Steady 30** as on the console (not yet seen in the game).
+- **Frame generation can no longer be switched on.** Its switch shows only while it is on, so that you can switch it off.
+- **Notes are behind a ?** on their row, with a small **!** when there is a problem.
+- **Window size and frame rate limit** in Game settings are lists to pick from. A value you set by hand stays in the list.
+- **Mods:** new files a mod left behind no longer stop **Install**; files still changed are explained, and the buttons no
+  longer lie on the text. Checking and installing wait less.
+- **Less waiting:** the roster download and update are faster, and a second change from Suite no longer reads the whole
+  game again.
+- **Check for updates** looks only at the old look's own releases.
+
+This ZIP holds emulator 1.1.7. The update button in the app does not replace the emulator, so use the whole ZIP if you come
+from 0.1.42 or older.
 
 ## What's new in 0.1.43
 
@@ -435,7 +463,7 @@ From 0.1.26:
 - **Center Ice** puts new logos in the middle at the right size and shows the logo in the game next to the new one.
 - **Check Utah colours** in Setup says whether the Utah colours are in your game files.
 
-Older versions are in [source/CHANGELOG.md](source/CHANGELOG.md) and on the Releases page. If you are on 0.1.22 or older,
+Older versions are in [source/CHANGELOG.md](source/CHANGELOG.md). This archive holds only v0.1.43 and v0.1.44. If you are on 0.1.22 or older,
 expect the one-time box described under Updating.
 
 ## Problems
