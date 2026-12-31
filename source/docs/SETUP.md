@@ -48,7 +48,7 @@ launcher's controls and calls its `SaveConfig()` on copies of real files: `tests
 | Display: Borderless | true, `"Windowed"` | all |
 | Display: Fullscreen | true, `"Fullscreen"` | all |
 | V-Sync on / off | `GPU.present_mode` `"Fifo"` / `"Mailbox"` | all |
-| Frame generation on / off | `GPU.frame_gen` `"dlss"` / `"off"`; `GPU.present_mode` `"Mailbox"` on, back to the mode it had off | build whose `nhl24.exe` says 1.1.6 or newer, RTX 40 or 50 card, NVIDIA's six files beside `nhl24.exe` |
+| Frame generation off | `GPU.frame_gen` `"off"`; `GPU.present_mode` back to the mode it had before | only while the file has it on; it cannot be switched on |
 | Upscaler: Off | `GPU.fsr_enabled`, `rcas_enabled` (and `dlss_enabled`) false | all |
 | Upscaler: FSR | `fsr_enabled` true, the others false | all |
 | Upscaler: FSR + sharpening | `fsr_enabled`, `rcas_enabled` true | all |
@@ -58,35 +58,38 @@ launcher's controls and calls its `SaveConfig()` on copies of real files: `tests
 | Sharpness (DLSS) | `GPU.dlss_sharpness` and `Launcher.builtin_sharpness` 0 to 1000 | hilals, Tallcedar-native |
 | DLSS sharpening by ReShade | `Launcher.sharpen_mode` 1, `GPU.dlss_sharpness` 0; the built-in value stays in `Launcher.builtin_sharpness` | hilals, Tallcedar-native |
 | Frame rate | `GPU.vblank_frequency` 30 to 240 | hilals, Tallcedar-native (HajDEO's launcher always writes 60) |
+| Cutscenes and menus | Full speed: `GPU.ignore_flip_rate` true, `GPU.flip_when_ready` back to what it was (false). Steady 30: false and true | all |
 | Stretch to fill | `GPU.stretch_to_fill` | hilals, Tallcedar-native |
 | Textures | `GPU.mip_lod_bias` and `Launcher.mip_lod_bias`: 0, -0.1, -0.25 | hilals, Tallcedar-native |
 | 16x filtering | `GPU.anisotropic_filtering` and `Launcher.anisotropic_filtering`: 16 or 0 | hilals, Tallcedar-native |
 | PS4 Pro mode | `General.neo_mode` | hilals, Tallcedar-native |
 | Every controller is player 1 | `Input.merge_controllers` | all |
 
-**Frame generation** is **Experimental** and works the card much harder (12 GB of graphics memory or more is advised), and NVIDIA's six files do not
-come with Overtime. The row is shown on Setup's Boost performance card when the build's `nhl24.exe` itself says 1.1.6 or
-newer (the folder name is not enough), the card is an RTX 40 or 50 (`gpuinfo.can_frame_gen`), and the six files the
-emulator loads are beside `nhl24.exe` (`sl.interposer.dll`, `sl.common.dll`, `sl.dlss_g.dll`, `nvngx_dlssg.dll`,
-`sl.reflex.dll`, `sl.pcl.dll`). With the build and card right but files missing, the row stays, its note names the
-missing files, and the switch cannot be turned on. Another card, or 1.1.5, shows nothing while it is off. While
-`GPU.frame_gen` is `"dlss"` in the file the row always stays, even if the build, card or files no longer qualify, so Off
-is always possible; the note also names missing files while it is on. Turning it on sets
-`GPU.frame_gen` to `"dlss"` and `GPU.present_mode` to `"Mailbox"`, says V-Sync goes off, and remembers the present mode
-it had (`Fifo`, `Mailbox` or `Immediate`) under `setup.frame_gen_vsync.<build>` in Overtime's `settings.json`; turning it
-off puts that exact mode back and forgets it (a present mode picked in Game settings while frame generation is on is
-remembered as the one to put back). V-Sync's switch is disabled while frame generation is on and setting it on is refused,
-both on the card and in Game settings. A build without the setting refuses turning it on (`does not have`) but still
-accepts Off when the file says it is on. No environment variable is used: the emulator reads `user\config.json`; missing
-files or a card it cannot use make it log one `OVERTIME_FG:` line and stay plain.
+**Frame generation** cannot be switched on from the app: it did not help on normal cards. The row shows on Setup's Boost performance card only while `GPU.frame_gen` is `"dlss"` in the file, whatever the build or card, so that it can be switched off.
+Turning it off writes `"off"`, puts back the present mode kept under `setup.frame_gen_vsync.<build>` in Overtime's
+`settings.json` (a present mode picked in Game settings while it is on is the one put back) and the row is gone. While it
+is on, V-Sync's switch is disabled and setting it on is refused, both on the card and in Game settings. The note names any
+of NVIDIA's six files that is missing beside `nhl24.exe`.
+
+**Cutscenes and menus.** The game asks for every second frame there (`sceVideoOutSetFlipRate 1`). With
+`GPU.ignore_flip_rate` true, the default, the emulator shows a frame at every tick of the frame rate limit; with false, at
+every second tick: 30 FPS at a limit of 60, 45 at 90, 60 at 120. The row says which. That choice also writes
+`GPU.flip_when_ready` true: without it a frame that just misses its tick waits for the next second one (up to 66 ms); with
+it the frame is shown as soon as it is ready, never sooner than the interval allows. It works in play too (play asks for
+every frame and keeps the frame rate limit). Full speed puts `flip_when_ready` back to what it was (kept under
+`setup.flip_before.<build>`; false when nothing is kept). Game settings' own switch does the same. Not yet seen in the game.
 
 **Render resolution** (`app/render.py`) is kept in Overtime's `settings.json` as `setup.render_res` (`auto` or a size) and handed
 to the emulator at the start as `NHLPORT_RENDER_RES`; at 1920x1080 nothing is handed over. The emulator changes the size in
 memory, so no game file and no setting of the build is written. The row is shown when the build's own `nhl24.exe` says 1.1.7 or
-newer. Automatic reads the card's memory from the registry (`gpuinfo.game_vram`): 4 GB or less 720p, more or not known 1080p.
-1440p is offered from 8 GB, 4K from 12 GB. **Settings for a weaker PC** sets 720p, `General.neo_mode` off and `GPU.frame_gen` off, and
-keeps what it changed under `setup.weaker.<build>`; **Put my settings back** restores exactly that, except what the player changed
-since. Before Play, `pcinfo.overlays` names a running overlay or recording program once (`setup.overlays_told`).
+newer. Automatic is 1920x1080 on every card. 1440p is offered from 8 GB, 4K from 12 GB (`gpuinfo.game_vram`). 720p, which
+0.1.43 offered, is read as Automatic.
+
+**Settings for a weaker PC** never changes a resolution. It sets `General.neo_mode` off, a `GPU.vblank_frequency` above 60
+back to 60, and, at a limit of 60, `GPU.ignore_flip_rate` off with `GPU.flip_when_ready` on. It keeps what it changed under
+`setup.weaker.<build>`; **Put my settings back** restores exactly that, except what the player changed since. After 0.1.43's
+button it also brings back the render resolution from before (never 720p) and leaves frame generation off. Before Play,
+`pcinfo.overlays` names a running overlay or recording program once (`setup.overlays_told`).
 
 Where this app differs on purpose:
 

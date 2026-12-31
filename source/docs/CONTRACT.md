@@ -148,9 +148,10 @@ build's user folder go through `configfile.write`: it refuses while the game run
 On Windows a build uses the `user` folder beside its `nhl24.exe`, and `%APPDATA%\shadPS4` when there is none: it is never started
 without one. `NHLPORT_USER_DIR` is read on Linux only.
 
-What differs between the builds: hilals has `dlss_enabled`, `dlss_quality`, `dlss_sharpness`, `stretch_to_fill`,
-`anisotropic_filtering`, `mip_lod_bias`, `vblank_frequency` 30 to 240; HajDEO has FSR / RCAS and 60 FPS only. Neither has DLSS 5
-or frame generation. The game draws at 1920x1080 in both; "resolution" is the size it is scaled to, and the page must say so.
+What differs between the builds: hilals and the Tallcedar-native build have `dlss_enabled`, `dlss_quality`, `dlss_sharpness`, `stretch_to_fill`,
+`anisotropic_filtering`, `mip_lod_bias`, `vblank_frequency` 30 to 240; HajDEO has FSR / RCAS and 60 FPS only. Frame generation
+can only be switched off, and `GPU.ignore_flip_rate` is the Cutscenes and menus row (`docs/SETUP.md`). The game draws at 1920x1080 unless Render resolution is set
+(Tallcedar-native from 1.1.7); Output size is the size it is scaled to, and the page must say so.
 
 ## `session`: the open roster
 
