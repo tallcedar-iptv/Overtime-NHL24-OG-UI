@@ -1,8 +1,9 @@
-"""Where the Prime circle's words come out, worked out from the movie's own instructions (suite_scorehold.place).
+"""The Prime circle, from the movie's own instructions (suite_scorehold.steady and place).
 
-The game draws the power play label and time higher than the movie places them: in screenshots of the game the label was
-about 1.2 of its text size too high and the time about 1.0 of its. A browser player draws them where the movie says.
-Both cases are checked. None of this is proven in the game."""
+In the game the power play label and time are too high for the first moments after a penalty is called and right by the
+puck drop camera. So the movie as written now never hides or squeezes that face just before it is needed and makes no new
+text then. The opening badge's lines stay below the logo. A small stand-in runs the face's instructions here; the game's
+own player is not in it, so none of this is proven in the game."""
 import pathlib
 import struct
 
@@ -11,9 +12,9 @@ import pytest
 from overtime_roster.app import suite_scorebug as sb
 from overtime_roster.app import suite_scorehold as hold
 
-LIFT_LABEL, LIFT_TIME = 1.2, 1.0         # of the text size, measured in the player's screenshots
 CAP = 0.7                                # height of a capital, of the text size
 RING = 7                                 # the power play ring is this far inside the puck
+NAMED = (0x04, 0x46, 0x4f, 0x5d, 0x5e, 0x60, 0x61, 0x66, 0x68)
 
 
 def _abc(movie):
@@ -27,28 +28,20 @@ def _abc(movie):
 
 
 def _methods(movie):
-    """{method: [(instruction, operand)]} of ScoreClock, and every method of the movie, for the logo's outline."""
+    """{method: [(offset, instruction, operand)]} of ScoreClock, and every method of the movie, for the logo's outline."""
     abc = _abc(movie)
-    every, real = [], hold._traits
-
-    def spy(r, names):
-        found = real(r, names)
-        every.extend(found.values())
-        return found
-    hold._traits = spy
-    try:
-        names, methods, bodies = hold._parse(abc)
-    finally:
-        hold._traits = real
-    doubles = hold._doubles(abc)
+    names, methods, bodies = hold._parse(abc)
+    doubles, pool = hold._doubles(abc), hold._pool(abc)
     r = hold._Reader(abc, 4)
     ints = [0] + [r.u30() for _ in range(max(0, r.u30() - 1))]
 
     def rows(number):
         body, out = bodies[number], []
         for at, op, n in hold._code(abc, body):
-            if op in (0x04, 0x46, 0x4f, 0x5d, 0x5e, 0x60, 0x61, 0x66, 0x68):
+            if op in NAMED:
                 n = names[n]
+            elif op == hold.PUSHSTRING:
+                n = pool[n]
             elif op == hold.PUSHDOUBLE:
                 n = doubles[n]
             elif op == hold.PUSHBYTE:
@@ -57,15 +50,195 @@ def _methods(movie):
                 n = n - (1 << 32) if n & 0x80000000 else n
             elif op == 0x2d:
                 n = ints[n]
-            out.append((op, n))
+            elif hold._OPERANDS.get(op) == 'j':
+                n = at + 4 + int.from_bytes(abc[body[1] + at + 1:body[1] + at + 4], 'little', signed=True)
+            out.append((at, op, n))
         return out
     return {name: rows(number) for name, number in methods.items() if name}, [rows(n) for n in bodies]
 
 
-def _run(rows, known):
+def _newest():
+    return hold.versions(pathlib.Path(sb._bundled_movie_path('prime')).read_bytes())[-1]
+
+
+@pytest.fixture(scope='module')
+def written():
+    return _methods(_newest())
+
+
+class Clip:
+    def __init__(self, name):
+        self.name, self.children, self.visible, self.alpha, self.scaleX = name, [], True, 1.0, 1.0
+
+    @property
+    def numChildren(self):
+        return len(self.children)
+
+    def addChild(self, child):
+        if child in self.children:
+            self.children.remove(child)
+        self.children.append(child)
+
+    def setChildIndex(self, child, at):
+        assert child in self.children and 0 <= at < len(self.children)
+        self.children.remove(child)
+        self.children.insert(at, child)
+
+
+class Movie:
+    """Just enough of the movie to run the face's own instructions: the puck's face, its disc and the four faces."""
+
+    def __init__(self, methods, instant=False):
+        self.methods, self.tweens = methods, []
+        self.values = {name: Clip(name) for name in ('_puckFace', '_facePrime', '_faceGoal', '_facePP', '_faceShow', '_ppTime')}
+        self.values.update(_instant=instant, _nextFace=None, _face=None, EASE_IN=1)
+        self.disc = Clip('disc')
+        face = self['_puckFace']
+        for name in (self.disc, self['_facePrime'], self['_faceGoal']):
+            face.addChild(name)
+        rows = methods['buildPuck']                      # from the time joining the power play face to the next face
+        begin = next(i for i, x in enumerate(rows) if x[1:] == (0x61, 'matrix')) + 1
+        end = next(i for i, x in enumerate(rows) if x[1:] == (0x5e, '_faceShow'))
+        self.run(rows[begin:end], [])
+        face.addChild(self['_faceShow'])
+
+    def __getitem__(self, name):
+        return self.values[name]
+
+    def stopTweens(self, clip):
+        self.tweens = [t for t in self.tweens if t[0] is not clip]
+
+    def tween(self, clip, prop, to, *rest):
+        self.tweens.append((clip, prop, to, rest))
+
+    def call(self, name, *args):
+        if name in self.methods:
+            if name == 'stopTweens':
+                return self.stopTweens(*args)
+            if name == 'tween':
+                return self.tween(*args)
+            return self.run(self.methods[name], list(args))
+        raise AssertionError(name)
+
+    def run(self, rows, args):
+        local = [self] + args + [0] * 8
+        where = {at: i for i, (at, _op, _n) in enumerate(rows)}
+        stack, i = [], 0
+
+        def take(count):
+            found = stack[len(stack) - count:]
+            del stack[len(stack) - count:]
+            return found
+        maths = {hold.ADD: lambda a, b: a + b, hold.SUBTRACT: lambda a, b: a - b, hold.MULTIPLY: lambda a, b: a * b,
+                 hold.DIVIDE: lambda a, b: a / b, hold.EQUALS: lambda a, b: a == b}
+        while i < len(rows):
+            _at, op, n = rows[i]
+            i += 1
+            if 0xd0 <= op <= 0xd3:
+                stack.append(local[op - 0xd0])
+            elif op in (0x30, 0xef, 0xf0, 0xf1):
+                if op == 0x30:
+                    stack.pop()
+            elif op == 0x60:
+                stack.append(self.values[n])
+            elif op in (0x5d, 0x5e):
+                stack.append(self)
+            elif op in (hold.PUSHSTRING, hold.PUSHBYTE, hold.PUSHSHORT, hold.PUSHDOUBLE):
+                stack.append(n)
+            elif op in (hold.PUSHTRUE, hold.PUSHFALSE, hold.PUSHNULL):
+                stack.append({hold.PUSHTRUE: True, hold.PUSHFALSE: False, hold.PUSHNULL: None}[op])
+            elif op in maths:
+                a, b = take(2)
+                stack.append(maths[op](a, b))
+            elif op == 0x66:
+                stack.append(getattr(stack.pop(), n))
+            elif op == 0x61:
+                target, value = take(2)
+                if target is self:
+                    self.values[n] = value
+                else:
+                    setattr(target, n, value)
+            elif op in (0x46, 0x4f):
+                count = {'addChild': 1, 'setChildIndex': 2, 'stopTweens': 1, 'setFace': 1, 'tween': 7}[n]
+                params = take(count)
+                target = stack.pop()
+                result = self.call(n, *params) if target is self else getattr(target, n)(*params)
+                if op == 0x46:
+                    stack.append(result)
+            elif op in (hold.JUMP, hold.IFTRUE, hold.IFFALSE, hold.IFEQ, hold.IFNE):
+                if op == hold.JUMP:
+                    go = True
+                elif op in (hold.IFTRUE, hold.IFFALSE):
+                    go = bool(stack.pop()) == (op == hold.IFTRUE)
+                else:
+                    a, b = take(2)
+                    go = (a == b) == (op == hold.IFEQ)
+                if go:
+                    i = where[n]
+            elif op == hold.RETURNVOID:
+                return None
+            else:
+                raise AssertionError(hex(op))
+        return None
+
+    def showing(self):
+        """The face that is on top of the disc and visible."""
+        above = self['_puckFace'].children[self['_puckFace'].children.index(self.disc) + 1:]
+        return [c.name for c in above if c.visible and c.name in ('_facePrime', '_faceGoal', '_facePP', '_faceShow')]
+
+    def waiting(self):
+        """The power play face: drawn all the time, under the disc and as good as clear while another face is up."""
+        face, pp = self['_puckFace'].children, self['_facePP']
+        assert pp.visible and face.index(pp) < face.index(self.disc) and pp.alpha <= 1 / 256
+        assert self['_puckFace'].scaleX == 1 or self.tweens
+
+
+@pytest.mark.parametrize('face,name', [('prime', '_facePrime'), ('goal', '_faceGoal'), ('show', '_faceShow')])
+def test_another_face_leaves_the_power_play_drawn_under_the_disc(written, face, name):
+    movie = Movie(written[0])
+    movie.waiting()                                      # already before the first power play
+    movie.call('setFace', face)
+    assert movie.showing() == [name]
+    movie.waiting()
+
+
+@pytest.mark.parametrize('before', ['prime', 'goal', 'show'])
+def test_a_penalty_puts_the_power_play_up_at_once_and_it_can_go_back(written, before):
+    movie = Movie(written[0])
+    movie.call('setFace', before)
+    movie.call('flipTo', 'goal' if before != 'goal' else 'prime', 0)       # a turn is under way when the call comes
+    movie.call('flipTo', 'pp', 0)
+    assert movie.showing() == ['_facePP'] and movie['_facePP'].alpha == 1
+    assert movie.tweens == [] and movie['_puckFace'].scaleX == 1 and movie['_nextFace'] is None
+    movie.call('setFace', 'prime')                       # the power play is over
+    assert movie.showing() == ['_facePrime']
+    movie.waiting()
+
+
+def test_other_turns_still_turn_and_the_opening_badge_still_waits(written):
+    movie = Movie(written[0])
+    movie.call('setFace', 'show')
+    movie.call('flipTo', 'prime', 0)
+    assert movie.showing() == ['_faceShow'] and [t[:3] for t in movie.tweens] == [(movie['_puckFace'], 'scaleX', 0)]
+    movie.call('flipTo', 'pp', 2.5)                      # after the badge has had its time
+    assert movie.showing() == ['_faceShow'] and movie['_nextFace'] == 'pp' and len(movie.tweens) == 1
+
+
+def test_no_text_is_made_when_a_power_play_begins(written):
+    for name in ('showWarning', 'warningChanged', 'drawPP', 'updatePowerplayTime', 'flipTo', 'flipMid', 'setFace', 'runAction'):
+        calls = {n for _at, op, n in written[0][name] if op in NAMED}
+        assert not calls & {'italic', 'TextField'}, name
+
+
+def test_the_time_is_written_before_the_face_comes_up(written):
+    calls = [n for _at, op, n in written[0]['warningChanged'] if op in (0x46, 0x4f)]
+    assert calls.index('drawPP') < calls.index('flipTo') and calls.index('drawPP') < calls.index('setFace')
+
+
+def _value(rows, known):
     """The stack after a straight run of arithmetic."""
     stack = []
-    for op, n in rows:
+    for _at, op, n in rows:
         if op in (hold.PUSHBYTE, hold.PUSHSHORT, hold.PUSHDOUBLE, 0x2d):
             stack.append(n)
         elif op == hold.GETLEX:
@@ -73,73 +246,39 @@ def _run(rows, known):
         elif op == hold.FINDPROPSTRICT:
             stack.append(None)
         elif op == hold.CALLPROPERTY:
-            args = [stack.pop() for _ in range(1 if n == 'capTop' else 2)]
-            stack.pop()
-            stack.append(-args[0] * 0.6 - 2 if n == 'capTop' else {'max': max, 'min': min}[n](*args))
+            size = stack.pop()
+            stack[-1] = -size * 0.6 - 2                  # capTop
         elif op == hold.NEGATE:
             stack.append(-stack.pop())
-        elif op in (hold.ADD, hold.SUBTRACT, hold.MULTIPLY, hold.DIVIDE):
+        elif op in (hold.ADD, hold.MULTIPLY, hold.DIVIDE):
             b, a = stack.pop(), stack.pop()
-            stack.append(a + b if op == hold.ADD else a - b if op == hold.SUBTRACT else a * b if op == hold.MULTIPLY else a / b)
+            stack.append(a + b if op == hold.ADD else a * b if op == hold.MULTIPLY else a / b)
         else:
             raise AssertionError(hex(op))
     return stack
 
 
-def _value_of_y(rows, target):
-    """What is put into `target`.y."""
-    start = next(i for i, x in enumerate(rows) if x == (hold.GETLEX, target)
-                 and rows[i + 1] in ((hold.GETLEX, 'PUCK_R'), (hold.GETLEX, 'Math')))
-    end = next(i for i in range(start, len(rows)) if rows[i] == (hold.SETPROPERTY, 'y'))
-    return _run(rows[start + 1:end], KNOWN)[-1]
+def test_label_and_time_are_apart_and_inside_the_circle_at_the_usual_sizes(written):
+    known = {'PUCK_R': 57, 'S_PP_TIME': 27}
+
+    def y_of(method, target):
+        rows = [x for x in written[0][method]]
+        begin = next(i for i, x in enumerate(rows) if x[1:] == (hold.GETLEX, target) and rows[i + 1][1:] == (hold.GETLEX, 'PUCK_R'))
+        end = next(i for i in range(begin, len(rows)) if rows[i][1:] == (hold.SETPROPERTY, 'y'))
+        return _value(rows[begin + 1:end], known)[-1]
+    label = y_of('buildPuck', '_ppLabel')
+    time = y_of('drawPP', '_ppTimeText') + 27 * 0.6 + 2
+    assert -(57 - RING) < label - CAP * 13 / 2 and label + CAP * 13 / 2 < time - CAP * 27 / 2 and time + CAP * 27 / 2 < 57 - RING
 
 
-KNOWN = {}
-
-
-def _know(puck, label, time):
-    KNOWN.clear()
-    KNOWN.update(PUCK_R=puck, S_PP_LABEL=label, S_PP_TIME=time, Math='Math')
-
-
-SIZES = [(57, 13, 27), (57, 8, 12), (57, 20, 36), (57, 30, 50), (45, 13, 27), (90, 13, 27), (90, 30, 50)]
-
-
-@pytest.fixture(scope='module')
-def written():
-    movie = pathlib.Path(sb._bundled_movie_path('prime')).read_bytes()
-    return _methods(hold.versions(movie)[-1])
-
-
-@pytest.mark.parametrize('puck,label,time', SIZES)
-@pytest.mark.parametrize('lift', [1, 0], ids=['as the game draws it', 'as the movie says'])
-def test_power_play_label_is_above_the_time_and_both_are_in_the_circle(written, puck, label, time, lift):
-    _know(puck, label, time)
-    methods = written[0]
-    label_at = _value_of_y(methods['buildPuck'], '_ppLabel') - lift * LIFT_LABEL * label
-    time_at = _value_of_y(methods['drawPP'], '_ppTimeText') + time * 0.6 + 2 - lift * LIFT_TIME * time
-    assert label_at + CAP * label / 2 < time_at - CAP * time / 2
-    if lift:                                             # where the game draws it
-        assert label_at - CAP * label / 2 > -(puck - RING) and time_at + CAP * time / 2 < puck - RING
-    elif (label, time) == (13, 27):                      # a player that draws as told: the usual sizes stay inside the puck
-        assert label_at - CAP * label / 2 > -puck and time_at + CAP * time / 2 < puck
-
-
-@pytest.mark.parametrize('method', ['runAction', 'setFace'])
-def test_the_label_drawn_again_is_placed_as_the_first_one(written, method):
-    _know(57, 13, 27)
-    methods = written[0]
-    assert _value_of_y(methods[method], '_ppLabel') == _value_of_y(methods['buildPuck'], '_ppLabel')
-
-
-def _logo_height(every):
-    """The height of the "prime" outline in its own units (1920 wide), from the movie's list of moves, lines and curves."""
+def _logo_bottom(every):
+    """The lowest point of the "prime" outline in its own units (1920 wide), from its list of moves, lines and curves."""
     for rows in every:
-        for i, (op, n) in enumerate(rows):
+        for i, (_at, op, n) in enumerate(rows):
             if op in (0x61, 0x68) and n == 'PRIME_WORD':
-                first = max((j for j in range(i) if rows[j][0] in (0x61, 0x68)), default=-1) + 1
+                first = max((j for j in range(i) if rows[j][1] in (0x61, 0x68)), default=-1) + 1
                 stack = []
-                for o, v in rows[first:i]:
+                for _a, o, v in rows[first:i]:
                     if o in (hold.PUSHBYTE, hold.PUSHSHORT, hold.PUSHDOUBLE, 0x2d):
                         stack.append(v)
                     elif o in (hold.PUSHNULL, hold.PUSHSTRING):
@@ -153,37 +292,40 @@ def _logo_height(every):
                         size = {1: 2, 2: 2, 3: 4}[path[at]]
                         ys += path[at + 2:at + 1 + size:2]
                         at += 1 + size
-                return min(ys), max(ys)
+                return max(ys)
     raise AssertionError('no logo')
 
 
 @pytest.mark.parametrize('puck', [35, 45, 57, 70, 90])
 def test_the_badge_logo_is_above_the_three_lines(written, puck):
-    _know(puck, 13, 27)
+    known = {'PUCK_R': puck}
     methods, every = written
     rows = methods['buildShowFace']
-    start = rows.index((hold.GETLEX, 'PRIME_WORD'))
-    end = next(i for i in range(start, len(rows)) if rows[i] == (hold.CALLPROPVOID, 'drawArt'))
-    width = puck * 0.62                                  # the movie keeps it in a local
-    ty = _run(rows[end - 5:end - 1], KNOWN)[-1]          # -PUCK_R * 0.8
-    assert rows[start + 1][0] in (0x62, 0xd0, 0xd1, 0xd2, 0xd3)
-    bottom = ty + _logo_height(every)[1] * width / 1920
-    lines = rows.index((hold.NEWARRAY, 3))
-    begin = next(i for i in range(lines, 0, -1) if rows[i][0] == hold.CALLPROPVOID) + 1
-    y = _run(rows[begin:lines], KNOWN)
-    font = rows.index((hold.GETLEX, 'FONT_HEAVY'))
-    size = _run(rows[font + 1:rows.index((hold.GETLEX, 'L_SHOW'))], KNOWN)[-1]
+    plain = [x[1:] for x in rows]
+    start = plain.index((hold.GETLEX, 'PRIME_WORD'))
+    end = next(i for i in range(start, len(rows)) if plain[i] == (hold.CALLPROPVOID, 'drawArt'))
+    ty = _value(rows[end - 5:end - 1], known)[-1]        # -PUCK_R * 0.8
+    bottom = ty + _logo_bottom(every) * puck * 0.62 / 1920               # the movie makes it 0.62 of the puck wide
+    lines = next(i for i, x in enumerate(rows) if x[1] == hold.NEWARRAY)
+    begin = next(i for i in range(lines, 0, -1) if rows[i][1] == hold.CALLPROPVOID) + 1
+    y = _value(rows[begin:lines], known)
+    size = _value(rows[plain.index((hold.GETLEX, 'FONT_HEAVY')) + 1:plain.index((hold.GETLEX, 'L_SHOW'))], known)[-1]
     assert bottom < y[0] - CAP * size / 2
     assert y[0] + CAP * size / 2 < y[1] - CAP * size / 2 and y[1] + CAP * size / 2 < y[2] - CAP * size / 2
     assert y[2] + CAP * size / 2 < puck * 0.56           # the NHL shield starts there
 
 
-def test_it_is_placed_once_only_prime_and_nothing_odd_is_touched():
+def test_it_is_changed_once_only_prime_and_nothing_odd_is_touched():
     prime = pathlib.Path(sb._bundled_movie_path('prime')).read_bytes()
     espn = pathlib.Path(sb._bundled_movie_path('espn')).read_bytes()
-    placed = hold.place(prime)
-    assert placed != prime and hold.place(placed) == placed and hold.place(espn) == espn
-    newest = hold.versions(prime)[-1]
-    assert hold.versions(newest) == (newest,) * 5 and hold.place(newest) == newest
-    old_redrawn = hold.versions(prime)[3]
-    assert hold.place(old_redrawn) == old_redrawn        # a redrawn movie has copies of the label's instructions
+    newest = _newest()
+    assert hold.versions(newest) == (newest,) * 5
+    for change in (hold.steady, hold.place):
+        assert change(prime) != prime and change(newest) == newest and change(espn) == espn
+    redrawn = hold.versions(prime)[3]
+    assert hold.steady(redrawn) == redrawn               # that one has copies of the label's instructions
+
+
+def test_the_preview_shows_the_same_badge():
+    preview = pathlib.Path(sb.PREVIEW_ASSET_DIR, 'prime.swf').read_bytes()
+    assert hold.place(b'GFX' + preview[3:]) == b'GFX' + preview[3:]
