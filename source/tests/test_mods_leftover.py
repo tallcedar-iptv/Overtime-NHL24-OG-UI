@@ -4,6 +4,10 @@ import json
 import os
 import pathlib
 import shutil
+import urllib.request
+import urllib.error
+import time
+import socket
 import subprocess
 import sys
 
@@ -14,12 +18,65 @@ from overtime_roster.app import mods_engine, mods_pkg, patch_ctl, paths, procs
 from overtime_roster.window import main as app_main
 from test_mods_engine import GI, Usage
 from test_mods_tab import do_apply, do_check, do_import, do_revert, setup_env, view
-from test_suite_second_look import EDGE, NODE, SCREENSHOT_APP, SOURCE, free_port, stop, wait_for
 
 NEW = 'game-UPDATE\\Patch\\Gen4b\\new.cas'
 CHANGED = 'game\\Data\\Gen4b\\a.cas'
 FILES = [{'path': CHANGED, 'action': 'patch', 'stock_bytes': b'original' * 8, 'mod_bytes': b'modded!!' * 8},
          {'path': NEW, 'action': 'add', 'mod_bytes': b'a file the mod brings'}]
+
+
+SOURCE = pathlib.Path(__file__).resolve().parents[1]
+SCREENSHOT_APP = SOURCE / 'tools' / 'screenshot_app.py'
+NODE = shutil.which('node')
+
+
+def edge_path():
+    found = shutil.which('msedge')
+    if found:
+        return found
+    for base in (os.environ.get('PROGRAMFILES(X86)'), os.environ.get('PROGRAMFILES'), os.environ.get('LOCALAPPDATA')):
+        if not base:
+            continue
+        p = pathlib.Path(base) / 'Microsoft' / 'Edge' / 'Application' / 'msedge.exe'
+        if p.is_file():
+            return str(p)
+    return None
+
+
+EDGE = edge_path()
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
+
+def wait_for(url, proc, seconds=40):
+    end = time.time() + seconds
+    while time.time() < end:
+        if proc.poll() is not None:
+            return False
+        try:
+            urllib.request.urlopen(url, timeout=1).close()
+            return True
+        except (urllib.error.URLError, OSError):
+            time.sleep(0.25)
+    return False
+
+
+def stop(proc):
+    if proc is None or proc.poll() is not None:
+        return
+    proc.terminate()
+    try:
+        proc.wait(timeout=8)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
 
 
 @pytest.fixture(autouse=True)
