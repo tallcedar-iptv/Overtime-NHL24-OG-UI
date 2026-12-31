@@ -479,7 +479,7 @@ class SetupCtl(Part):
 
     def settings(self):
         try:
-            return emusettings.view(self._now())
+            return emusettings.view(self._now(), pcinfo.screen())
         except ValueError as err:
             return {'error': str(err)}
 

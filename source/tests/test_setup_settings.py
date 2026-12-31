@@ -56,6 +56,8 @@ def other_values(f, now):
         return [not now]
     if f['kind'] == 'select':
         return [o['value'] for o in f['options'] if o['value'] != now]
+    if f['kind'] == 'size':
+        return [v for v in ('1600x900', '3840x2160') if v != now]
     if f['kind'] in ('number', 'slider'):
         return [v for v in (f['min'], f['max'], (f['min'] + f['max']) // 2) if v != now]
     return [2] if f['kind'] == 'gpu' else ['Loudspeaker é (USB)']
@@ -66,7 +68,7 @@ def test_every_control_round_trips_and_every_other_key_stays(tmp_path, ident):
     b = build(tmp_path, ident)
     start = open(b.config, 'rb').read()
     tried = 0
-    card = {'size': ['2560x1440', '640x360'], 'vsync': [True]}
+    card = {'size': ['2560x1440', '640x360'], 'vsync': [True], 'GPU.window_width': [640, 7680], 'GPU.window_height': [360, 4320]}
     todo = [(E.field(b, i), v) for i, vs in card.items() for v in vs]
     todo += [(f, v) for f in E.fields(b) for v in other_values(f, f['read'](json.loads(start)))]
     for f, value in todo:
@@ -216,6 +218,30 @@ def test_a_build_that_never_ran_gets_the_games_own_resolution(tmp_path):
     E.save(b, {'upscaler': 'dlss'}, '')
     gpu = E.read(b)['GPU']
     assert (gpu['internal_screen_width'], gpu['internal_screen_height'], gpu['dlss_enabled']) == (1920, 1080, True)
+
+
+def test_window_size_and_frame_limit_are_lists_in_the_game_settings_window(tmp_path):
+    b = build(tmp_path, 'hilals')
+    E.save(b, {'size': '1920x1080', 'GPU.vblank_frequency': 60}, rev(b))
+    seen = {f['id']: f for f in E.view(b, {'w': 3840, 'h': 2400})['fields']}
+    assert not {'GPU.window_width', 'GPU.window_height'} & set(seen)
+    size, fps = seen['size'], seen['GPU.vblank_frequency']
+    assert size['kind'] == fps['kind'] == 'select' and size['value'] == '1920x1080' and fps['value'] == 60
+    assert {'1280x720', '1920x1080', '3840x2400'} <= {o['value'] for o in size['options']}
+    assert any(o['label'] == '1920 x 1080 (1080p)' for o in size['options'])
+    assert [o['value'] for o in fps['options']] == list(E.FRAME_RATES)
+    assert all(f['default'] in [o['value'] for o in f['options']] for f in (size, fps))
+    E.save(b, {'size': '2560x1440', 'GPU.vblank_frequency': 120}, rev(b))
+    gpu = E.read(b)['GPU']
+    assert (gpu['window_width'], gpu['window_height'], gpu['vblank_frequency']) == (2560, 1440, 120)
+
+
+def test_a_size_or_frame_limit_set_by_hand_stays_in_the_list(tmp_path):
+    b = build(tmp_path, 'hilals')
+    E.save(b, {'GPU.window_width': 1700, 'GPU.window_height': 1000, 'GPU.vblank_frequency': 75}, rev(b))
+    seen = {f['id']: f for f in E.view(b)['fields']}
+    assert {'value': '1700x1000', 'label': '1700 x 1000 (set by hand)'} in seen['size']['options']
+    assert {'value': 75, 'label': '75 FPS (set by hand)'} in seen['GPU.vblank_frequency']['options']
 
 
 def test_values_that_make_no_sense_are_refused(tmp_path):

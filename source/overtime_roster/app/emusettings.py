@@ -256,15 +256,14 @@ FIELDS = (
        'alone. F11 switches in the game.', get_mode, set_mode,
        options=_opts(('window', 'Window'), ('borderless', 'Fullscreen (Borderless)'), ('exclusive', 'Fullscreen')),
        warn={'exclusive': 'Fullscreen can hide the F9 overlay. Borderless looks the same and keeps it.'}),
-    _f('Graphics', 'Video', 'GPU.window_width', 'Window width', 'number', 1280, WINDOW_HELP, min=WIDTHS[0], max=WIDTHS[1]),
-    _f('Graphics', 'Video', 'GPU.window_height', 'Window height', 'number', 720, WINDOW_HELP, min=HEIGHTS[0], max=HEIGHTS[1]),
+    _f('Graphics', 'Video', 'size', 'Window size', 'size', '1280x720', WINDOW_HELP, get_size, set_size),
     _f('Graphics', 'Video', 'GPU.present_mode', 'Present mode', 'select', 'Mailbox',
        'How frames reach the screen. Mailbox: no tearing, little delay. FIFO: strict V-Sync, as the V-Sync switch on Setup sets '
        'it. Immediate: the least delay, can tear.',
        options=_opts(('Mailbox', 'Mailbox'), ('Fifo', 'FIFO (V-Sync)'), ('Immediate', 'Immediate (can tear)'))),
     _f('Graphics', 'Video', 'GPU.vblank_frequency', 'Frame rate limit', 'number', 60,
-       'The most frames a second, 30 to 240. Above 60 needs a fast processor; with uneven frames try 60 or 90.',
-       min=RATES[0], max=RATES[1], need='fps'),
+       'The most frames a second. Above 60 needs a fast processor; with uneven frames try 60 or 90.',
+       min=RATES[0], max=RATES[1], need='fps', presets=FRAME_RATES),
     _f('Graphics', 'Video', 'GPU.ignore_flip_rate', 'Menus and cutscenes at full speed', 'check', True,
        'On (the default): menus and cutscenes run at the full frame rate. Off: at the 30 FPS the game asks for, as on the '
        'console, which is less work for the graphics card in cutscenes.'),
@@ -352,8 +351,9 @@ FIELDS = (
         ('Vulkan.vkvalidation_gpu_enabled', 'GPU-assisted checks', False))],
 )
 BY_ID = {f['id']: f for f in FIELDS}
-CARD = {                        # the card's own controls: both sides of the size at once, V-Sync as a switch
-    'size': {'id': 'size', 'kind': 'size', 'label': 'Output size', 'need': '', 'write': set_size},
+CARD = {                        # what can be saved but is no row of the Game settings window
+    'GPU.window_width': _f('', '', 'GPU.window_width', 'Window width', 'number', 1280, '', min=WIDTHS[0], max=WIDTHS[1]),
+    'GPU.window_height': _f('', '', 'GPU.window_height', 'Window height', 'number', 720, '', min=HEIGHTS[0], max=HEIGHTS[1]),
     'vsync': {'id': 'vsync', 'kind': 'check', 'label': 'V-Sync', 'need': '',
               'write': lambda cfg, on: put(cfg, 'GPU', 'present_mode', 'Fifo' if on else 'Mailbox')},
     'frame_gen': {'id': 'frame_gen', 'kind': 'check', 'label': 'Frame generation', 'need': 'framegen',
@@ -485,17 +485,28 @@ def _choices(f, value):
 
 
 # --- the views -------------------------------------------------------------------------------------------------------
-def view(build):
-    """The Game settings window: {tabs, fields, path, blocked, rev, build}."""
+def _presets(f, value, screen):
+    """The list for the window size or a number with `presets`. What the file has is always in it."""
+    if f['kind'] == 'size':
+        return [{'value': o['value'], 'label': o['value'].replace('x', ' x ') + (
+            ' (set by hand)' if o['title'] == 'Set by hand' else f" ({o['label']})")} for o in _sizes(value, 'borderless', screen)]
+    return _opts(*((n, f'{n:g} FPS' + ('' if n in f['presets'] else ' (set by hand)')) for n in sorted({*f['presets'], value})))
+
+
+def view(build, screen=None):
+    """The Game settings window: {tabs, fields, path, blocked, rev, build}. `screen`: pcinfo.screen(), for its own size."""
     data, rev = configfile.load(build.config)
     cfg, out = parse(build, data), []
     for f in fields(build):
         value = f['read'](cfg)
-        one = {k: v for k, v in f.items() if k not in ('read', 'write', 'need', 'device', 'none')}
+        one = {k: v for k, v in f.items() if k not in ('read', 'write', 'need', 'device', 'none', 'presets')}
         one['value'] = value
         if f['kind'] in ('device', 'gpu'):
             one['options'], more = _choices(f, value)
             one['help'] = f['help'] + more
+        elif f['kind'] == 'size' or f.get('presets'):
+            one.update(kind='select', value=_number(value, f['default']) if f.get('presets') else value)
+            one['options'] = _presets(f, one['value'], screen)
         elif f['kind'] == 'select' and not any(o['value'] == value for o in f['options']):
             one['options'] = f['options'] + [{'value': value, 'label': f'{value} (set by hand)', 'disabled': True}]
         out.append(one)
