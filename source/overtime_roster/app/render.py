@@ -4,7 +4,7 @@ The size is kept in Overtime's own settings (setup.render_res) and handed to the
 The emulator changes it in memory: no game file is ever written. What the weaker-PC button changed is kept in
 setup.weaker.<build>, so one press takes it back.
 """
-from . import configfile, emusettings, gpuinfo
+from . import configfile, emusettings
 
 VARIABLE = 'NHLPORT_RENDER_RES'
 NORMAL = '1920x1080'            # what the game draws at by itself: nothing is handed over
