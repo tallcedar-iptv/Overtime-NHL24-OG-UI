@@ -1,4 +1,4 @@
-"""Updating the app itself from a published Release of its GitHub repository (`tallcedar-iptv/Overtime-NHL24`).
+"""Updating the app itself from a published Release of its GitHub repository (`tallcedar-iptv/Overtime-NHL24-OG-UI`).
 
 Only **published releases** count. A push to `main` does not reach users: the newest Release (not a draft, not a
 pre-release) that has `OvertimeNHL24.exe` attached is the offer. Releasing one is: bump the version, build the exe,
@@ -78,16 +78,17 @@ def _published():
 
 def latest():
     """The newest published release that has OvertimeNHL24.exe attached:
-    {'version', 'tag', 'size', 'sha256', 'url', 'date'}. ReleaseError when there is none."""
+    {'version', 'tag', 'size', 'sha256', 'url', 'date'}. None when there is nothing to offer: no release, or none with the
+    app that is newer than this one. ReleaseError when a newer release lacks the app."""
     releases = _published()
     for rel in releases:
         asset = next((a for a in rel['assets'] if a['name'].lower() == EXE_NAME.lower()), None)
         if asset:
             return {'version': rel['version'], 'tag': rel['tag'], 'size': asset['size'], 'sha256': asset['sha256'],
                     'url': asset['url'], 'date': rel['date']}
-    if releases:
+    if any(_newer(rel) for rel in releases):
         raise gh.ReleaseError(f'The newest release has no {EXE_NAME} attached, so there is nothing to download yet.')
-    raise gh.ReleaseError('The repository has no published release yet. Nothing was changed.')
+    return None
 
 
 def _newer(info, current=VERSION):
@@ -253,7 +254,7 @@ class UpdateCtl(Part):
             text = self.problem
         elif self.restarted and self.info is None:
             text = f'The app was updated and restarted. You have version {VERSION}.'
-        elif self.info is None:
+        elif self.info is None and not self.checked:
             text = 'Check whether a newer version of the app is in its GitHub repository.'
         elif newer:
             text = f'Version {self.info["version"]} is out. You have {VERSION}.'

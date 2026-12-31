@@ -15,7 +15,7 @@ from overtime_roster.app import ghrelease as gh, update_ctl as U
 from overtime_roster.window import main as app_main
 
 NEW_EXE = b'MZ' + b'\x90' * 4096 + b'new version'
-URL = 'https://github.com/tallcedar-iptv/Overtime-NHL24/releases/download/v9.9.9/OvertimeNHL24.exe'
+URL = 'https://github.com/tallcedar-iptv/Overtime-NHL24-OG-UI/releases/download/v9.9.9/OvertimeNHL24.exe'
 
 
 from jobwait import settle  # noqa: E402,F401  (waits for the job threads, not only for busy)
@@ -75,7 +75,7 @@ def test_only_published_releases_with_the_exe_count(app, monkeypatch):
     publish(monkeypatch)                          # no release at all
     api.appupdate_check()
     settle(ctl)
-    assert 'no published release yet' in ctl.host.sources['appupdate']()['text']
+    assert 'newest version' in ctl.host.sources['appupdate']()['text']
     publish(monkeypatch, release('0.1.99', name='something-else.zip'))
     api.appupdate_check()
     settle(ctl)
@@ -295,8 +295,7 @@ def test_drafts_and_pre_releases_are_not_offered(app, monkeypatch):
         raise AssertionError(path)
     monkeypatch.setattr(gh, '_ask', ask)
     assert U._published() == []
-    with pytest.raises(gh.ReleaseError, match='no published release'):
-        U.latest()
+    assert U.latest() is None
 
 
 def test_helper_text_sets_reset_and_clears_the_pyinstaller_variables():
@@ -404,3 +403,58 @@ def test_an_old_leftover_new_exe_is_removed_with_a_plain_note(app, monkeypatch, 
     os.utime(left, (old, old))
     u.started()
     assert not left.exists() and 'earlier update' in ctl.status['text'] and exe.exists()
+
+
+# --- 0.1.44, the last version with the old look, is released in its own archive repository ----------------------------
+OLD_LOOK = 'tallcedar-iptv/Overtime-NHL24-OG-UI'
+
+
+def github(monkeypatch, **versions):
+    """GitHub as ghrelease asks it: {'main': [...], 'archive': [...]} of version numbers, each with the exe."""
+    homes = {'tallcedar-iptv/Overtime-NHL24': versions.get('main', []), OLD_LOOK: versions.get('archive', [])}
+    asked = []
+
+    def ask(path, missing_ok=False):
+        repo = path.split('/releases')[0]
+        asked.append(repo)
+        found = [{'tag_name': 'v' + v, 'draft': False, 'prerelease': False, 'published_at': '2026-12-30T00:00:00Z',
+                  'assets': [{'name': 'OvertimeNHL24.exe', 'size': len(NEW_EXE), 'state': 'uploaded',
+                              'browser_download_url': f'https://github.com/{repo}/releases/download/v{v}/OvertimeNHL24.exe',
+                              'digest': 'sha256:' + hashlib.sha256(NEW_EXE).hexdigest()}]} for v in homes[repo]]
+        if path.endswith('/releases/latest'):
+            return found[0] if found else None
+        return found
+    monkeypatch.setattr(gh, '_ask', ask)
+    return asked
+
+
+def checked(app):
+    ctl, api = app
+    api.appupdate_check()
+    settle(ctl)
+    return ctl.host.sources['appupdate']()
+
+
+def test_the_new_look_is_never_offered(app, monkeypatch):
+    asked = github(monkeypatch, main=['0.2.0'], archive=['0.1.43'])
+    v = checked(app)
+    assert set(asked) == {OLD_LOOK}
+    assert not v['newer'] and v['latest'] == '0.1.43' and 'newest version' in v['text']
+    assert v['repo'] == f'https://github.com/{OLD_LOOK}'
+    assert app_main.meta()['repo'] == f'https://github.com/{OLD_LOOK}'
+
+
+def test_a_newer_release_of_the_old_look_is_offered_from_the_archive(app, monkeypatch):
+    github(monkeypatch, main=['0.2.0'], archive=['0.1.99'])
+    v = checked(app)
+    assert v['newer'] and v['latest'] == '0.1.99'
+    assert app[0].parts['appupdate'].info['url'].startswith(f'https://github.com/{OLD_LOOK}/releases/download/')
+
+
+def test_an_archive_with_no_release_is_no_update_and_no_error(app, monkeypatch):
+    ctl, api = app
+    github(monkeypatch, main=['0.2.0'])
+    v = checked(app)
+    assert v['text'] == f'You have the newest version ({U.VERSION}).'
+    assert not v['newer'] and not v['can_install'] and v['latest'] == '' and v['checked']
+    assert ctl.status['tone'] == 'good' and ctl.status['text'] == v['text']

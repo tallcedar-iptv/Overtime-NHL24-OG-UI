@@ -6,5 +6,7 @@ BRAND = 'Overtime'              # the header's wordmark
 SUBTITLE = 'NHL 24 · PC'        # the line under it
 GAME = 'NHL 24'
 EXE_NAME = 'OvertimeNHL24.exe'  # packaging/build.ps1
-REPO = 'tallcedar-iptv/Overtime-NHL24'   # the app's own GitHub repository (About -> Check for updates)
+# The app's own GitHub repository (About -> Check for updates). This is the old look: its releases are in the archive, so the
+# new look of the main repository is never offered in its place.
+REPO = 'tallcedar-iptv/Overtime-NHL24-OG-UI'
 USER_AGENT = 'overtime-nhl24'   # what the app calls itself to GitHub and the stats sites: never a name, e-mail or path
