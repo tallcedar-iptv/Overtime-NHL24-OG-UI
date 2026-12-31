@@ -370,7 +370,8 @@ refusal matrix, per-entry stock/installed state, its own disk-headroom formula, 
 `manifest.json`, `data.bin`), atomic temp+flush+replace writes with read-back, rollback, cancel and clean revert.
 An `add` file already there with the mod's content counts as stock: it is not rewritten, a failed install leaves it
 (`was_there` in the record) and Revert removes it. A folder the package cannot go on is told in `changes.conflict`, two
-sentences; the files are behind **Show files**.
+sentences; the files are behind **Show files**. Files are hashed `HASHERS` at once; the read-back of a written file runs
+beside the next write and all are finished before the backup is marked installed. Unchanged size and time: not read twice.
 Credit: "Centre Ice Mods" for the rating model and the `.cimspkg` format/engine ideas; this is an independent stdlib
 reimplementation and ships no Centre Ice code, binaries, `.cimspkg` payloads or game files; the two scorebug style movies
 are bundled and credited in `NOTICE.md`. Tests use synthetic packages and temp fake

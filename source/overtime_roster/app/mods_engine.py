@@ -4,6 +4,7 @@ Plain data in and out: no Controller and no Part. Every injectable dependency de
 call at call time, so tests can monkeypatch `shutil.disk_usage`, `procs.processes`, `patch_ctl.program_path`,
 `builds.game_info` or `mods_engine.hash_file` after import. docs/CONTRACT.md "Mods".
 """
+import concurrent.futures
 import datetime
 import hashlib
 import inspect
@@ -11,6 +12,7 @@ import json
 import os
 import shutil
 import stat
+import threading
 import time
 import zlib
 
@@ -25,6 +27,7 @@ BACKUP_SAFETY = 64 * 1024 * 1024
 NEW_SUFFIX = '.ot24-mod-new'
 RESTORE_SUFFIX = '.ot24-mod-restore'
 STATE_SCHEMA = 1
+HASHERS = 3                         # game files read and hashed at once (one 4 MiB buffer each)
 RETRIES, RETRY_PAUSE = 5, 0.1       # a file another program reads for a moment cannot be replaced on Windows (settings.py)
 
 IDENTITY_MESSAGE = 'The mod package changed or is no longer there. Pick it again in the Mods tab.'
@@ -52,6 +55,13 @@ class Cancelled(ModsError):
 # --- hashing and small helpers -----------------------------------------------------------------------------------------
 def hash_file(path, progress=None, cancelled=None):
     """Streaming SHA-256 (4 MiB buffer), checking cancel between chunks."""
+    return _digest(path, progress, cancelled).hexdigest()
+
+
+_OWN_HASH = hash_file
+
+
+def _digest(path, progress=None, cancelled=None):
     h = hashlib.sha256()
     try:
         total = os.path.getsize(path)
@@ -69,7 +79,36 @@ def hash_file(path, progress=None, cancelled=None):
             done += len(chunk)
             if progress:
                 progress(done, total)
-    return h.hexdigest()
+    return h
+
+
+def _in_threads(fn, items, cancelled=None, step=None):
+    """[fn(item, halt) for item in items], HASHERS at a time. `step(i)` runs on the caller's thread before result i is
+    waited for. The first error, Cancel too, stops the others and waits for them before it is raised."""
+    stop = threading.Event()
+
+    def halt():
+        return stop.is_set() or bool(cancelled and cancelled())
+
+    def one(item):
+        if halt():
+            raise Cancelled('Cancelled.')
+        return fn(item, halt)
+
+    pool = concurrent.futures.ThreadPoolExecutor(HASHERS)
+    try:
+        jobs = [pool.submit(one, item) for item in items]
+        out = []
+        for i, job in enumerate(jobs):
+            if cancelled and cancelled():
+                raise Cancelled('Cancelled.')
+            if step:
+                step(i)
+            out.append(job.result())
+        return out
+    finally:
+        stop.set()
+        pool.shutdown(wait=True, cancel_futures=True)
 
 
 def _pick_hash(given):
@@ -621,12 +660,9 @@ def check_entries(root, entries, progress=None, cancelled=None, hash_file=None, 
     counts = {'stock': 0, 'installed': 0, 'missing': 0, 'different': 0}
     rows, problems = [], []
     total = len(entries)
-    for i, entry in enumerate(entries):
-        if cancelled and cancelled():
-            raise Cancelled('Cancelled.')
-        if progress:
-            progress(i, total)
-        state = _entry_state_impl(entry, root, hashfn, cancelled=cancelled, hashes=hashes)
+    states = _in_threads(lambda entry, halt: _entry_state_impl(entry, root, hashfn, cancelled=halt, hashes=hashes),
+                         entries, cancelled, step=(lambda i: progress(i, total)) if progress else None)
+    for i, (entry, state) in enumerate(zip(entries, states)):
         row = {'id': entry.get('id', i), 'path': entry['path'], **state}
         rows.append(row)
         counts[state['state']] = counts.get(state['state'], 0) + 1
@@ -1186,6 +1222,29 @@ def apply(root, package, snapshot, backups_dir, *, report=None, cancelled=None, 
     data_path = None
     state_entries = []
     state = None
+    halted = threading.Event()
+    reader = concurrent.futures.ThreadPoolExecutor(HASHERS - 1)
+    reading = []                                    # read-backs under way, oldest first
+    verified = {}                                   # target -> (size, mtime_ns, digest) as read back
+
+    def read_back(target, rec):
+        halt = lambda: halted.is_set() or is_cancelled()  # noqa: E731
+        st = os.stat(target)
+        if hashfn is _OWN_HASH:
+            digest = _digest(target, cancelled=halt)
+            sha = digest.hexdigest()
+        else:
+            digest, sha = None, _call_hash(hashfn, target, halt)
+        if os.path.getsize(target) != rec['mod_size'] or sha != rec['mod_sha256']:
+            raise ModsError(f'The installed file did not verify: {rec["path"]}.')
+        if digest is not None:
+            verified[os.path.normcase(target)] = (st.st_size, st.st_mtime_ns, digest)
+
+    def settle(keep):
+        """Takes the results of finished read-backs, and waits until no more than `keep` are still under way."""
+        while reading and (len(reading) > keep or reading[0].done()):
+            reading.pop(0).result()
+
     try:
         os.makedirs(backups_dir, exist_ok=True)
         stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%d-%H%M%S')
@@ -1209,6 +1268,7 @@ def apply(root, package, snapshot, backups_dir, *, report=None, cancelled=None, 
         for i, entry in enumerate(entries):
             if is_cancelled():
                 raise Cancelled('Cancelled.')
+            settle(HASHERS - 2)
             say(f'Installing {os.path.basename(entry["path"].replace("\\", "/"))}', i / total if total else 0,
                 f'{i + 1} of {total} files')
             msg = gp()
@@ -1305,23 +1365,26 @@ def apply(root, package, snapshot, backups_dir, *, report=None, cancelled=None, 
                     if is_cancelled():
                         raise Cancelled('Cancelled.')
                     _replace(temp, target)
-                    sha = _call_hash(hashfn, target, is_cancelled)
-                    if os.path.getsize(target) != mod_size_rec or sha != mod_sha_rec:
-                        raise ModsError(f'The installed file did not verify: {entry["path"]}.')
+                    reading.append(reader.submit(read_back, target, rec))
             except BaseException:
                 _remove_temp(temp)
                 raise
+        settle(0)
         if finish is not None:
             msg = gp()                      # hashing every changed file before it took a while
             if msg:
                 raise ModsError(msg, code='process')
-            finish(state, lambda: _write_state(backup_dir, state), data_path)
+            save = lambda: _write_state(backup_dir, state)  # noqa: E731
+            save.verified = verified                # what was just read back need not be read again
+            finish(state, save, data_path)
             state['left_out'] = len(package['entries']) - len(entries)
         state['status'] = 'installed'
         _write_state(backup_dir, state)
         return {'files': total, 'backup_dir': backup_dir, 'backed_up_bytes': total_backed,
                 'created_dirs': list(state.get('created_dirs') or [])}
     except BaseException as err:
+        halted.set()                                # nothing may still be reading a file the rollback replaces
+        reader.shutdown(wait=True, cancel_futures=True)
         if backup_dir is None:
             if isinstance(err, Cancelled):
                 raise Cancelled(_join_sentence('Cancelled.', 'Nothing was changed.')) from err
@@ -1345,6 +1408,9 @@ def apply(root, package, snapshot, backups_dir, *, report=None, cancelled=None, 
         why_clean = 'Cancelled' if isinstance(err, Cancelled) else str(err or 'The install failed.').strip().rstrip('.')
         raise ModsError(f'Install failed ({why_clean}) and the stock files could not all be put back. '
                         f'The backup is kept at {backup_dir}; press Revert to try again.', code='rollback') from err
+    finally:
+        halted.set()
+        reader.shutdown(wait=True, cancel_futures=True)
 
 
 def _incomplete_backup_paths(state, backup_dir):
@@ -1422,38 +1488,44 @@ def revert(root, state, backup_dir, *, report=None, cancelled=None, game_problem
     recs = list(state.get('entries') or [])
     total = len(recs)
     # conflict check (read only, hashing with cancel)
-    conflicts = []
-    try:
-        for i, rec in enumerate(recs):
-            if is_cancelled():
-                raise Cancelled('Cancelled.')
-            say(f'Checking {os.path.basename(rec["path"].replace("\\", "/"))}', i / total if total else 0,
-                f'{i} of {total} files')
-            target, exists = _check_target_plain(root, rec['path'])
-            action = rec['action']
-            if action == 'add':
-                ok = not exists
-                if exists:
-                    ok = os.path.getsize(target) == rec['mod_size'] \
-                        and _call_hash(hashfn, target, is_cancelled) == rec['mod_sha256']
-            elif action in ('patch', 'put'):
-                ok = False
-                if exists:
-                    size = os.path.getsize(target)
-                    if size == rec['mod_size'] and _call_hash(hashfn, target, is_cancelled) == rec['mod_sha256']:
-                        ok = True
-                    elif size == rec['stock_size'] and _call_hash(hashfn, target, is_cancelled) == rec['stock_sha256']:
-                        ok = True
-            else:  # delete
-                if not exists:
+    read = {}                               # (target, size, mtime_ns) -> sha256: an unchanged file is read once
+
+    def sha_of(target, halt):
+        st = os.stat(target)
+        key = (os.path.normcase(target), st.st_size, st.st_mtime_ns)
+        if key not in read:
+            read[key] = _call_hash(hashfn, target, halt)
+        return read[key]
+
+    def unchanged(rec, halt):
+        target, exists = _check_target_plain(root, rec['path'])
+        action = rec['action']
+        if action == 'add':
+            ok = not exists
+            if exists:
+                ok = os.path.getsize(target) == rec['mod_size'] and sha_of(target, halt) == rec['mod_sha256']
+        elif action in ('patch', 'put'):
+            ok = False
+            if exists:
+                size = os.path.getsize(target)
+                if size == rec['mod_size'] and sha_of(target, halt) == rec['mod_sha256']:
                     ok = True
-                else:
-                    ok = os.path.getsize(target) == rec['stock_size'] \
-                        and _call_hash(hashfn, target, is_cancelled) == rec['stock_sha256']
-            if not ok and action != 'delete' and exists:
-                ok = _is_base(target, rec, is_cancelled)
-            if not ok:
-                conflicts.append(rec['path'])
+                elif size == rec['stock_size'] and sha_of(target, halt) == rec['stock_sha256']:
+                    ok = True
+        else:  # delete
+            if not exists:
+                ok = True
+            else:
+                ok = os.path.getsize(target) == rec['stock_size'] and sha_of(target, halt) == rec['stock_sha256']
+        if not ok and action != 'delete' and exists:
+            ok = _is_base(target, rec, halt)
+        return ok
+
+    def step(i):
+        say(f'Checking {os.path.basename(recs[i]["path"].replace("\\", "/"))}', i / total, f'{i} of {total} files')
+
+    try:
+        conflicts = [rec['path'] for rec, ok in zip(recs, _in_threads(unchanged, recs, is_cancelled, step=step)) if not ok]
     except Cancelled:
         raise Cancelled('Cancelled. Nothing was changed.')
     if conflicts:
@@ -1491,7 +1563,7 @@ def revert(root, state, backup_dir, *, report=None, cancelled=None, game_problem
                 k += 1
                 continue
             if exists and os.path.getsize(target) == rec['stock_size'] \
-                    and _call_hash(hashfn, target, is_cancelled) == rec['stock_sha256']:
+                    and sha_of(target, is_cancelled) == rec['stock_sha256']:
                 already += 1
                 k += 1
                 continue
