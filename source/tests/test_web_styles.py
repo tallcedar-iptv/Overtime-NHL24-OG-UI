@@ -68,3 +68,11 @@ def test_backdrop_stands_still_without_the_graphics_card():
         os.environ.pop('OT24_GPU', None)
         if old is not None:
             os.environ['OT24_GPU'] = old
+
+
+def test_the_scorebug_teams_have_a_row_each():
+    """The jersey page's colour grid has the same class: without its own rule the scorebug's colour fields lie over the next team."""
+    from pathlib import Path
+    css = (Path(__file__).resolve().parents[1] / 'overtime_roster/web/css/tabs/suite.css').read_text(encoding='utf-8')
+    grid = css.index('.tab-suite .cm-colours { display: grid;')
+    assert css.index('.tab-suite .cm-side .cm-colours { grid-template-columns: minmax(0, 1fr); }') > grid
